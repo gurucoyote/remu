@@ -63,6 +63,31 @@ func QueryStatus(paths Paths, sessionName string) (protocol.Status, error) {
 	return resp.State, nil
 }
 
+func QueryScreen(paths Paths, sessionName string) (protocol.ScreenSnapshot, error) {
+	conn, err := DialControl(paths.SocketPath)
+	if err != nil {
+		return protocol.ScreenSnapshot{}, err
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		return protocol.ScreenSnapshot{}, err
+	}
+	if err := SendJSON(conn, protocol.ScreenRequest{
+		Type:    protocol.MessageScreenReq,
+		Session: sessionName,
+	}); err != nil {
+		return protocol.ScreenSnapshot{}, err
+	}
+	resp, err := ReadJSON[protocol.ScreenResponse](conn)
+	if err != nil {
+		return protocol.ScreenSnapshot{}, err
+	}
+	if !resp.OK {
+		return protocol.ScreenSnapshot{}, fmt.Errorf("%s", resp.Message)
+	}
+	return resp.Snapshot, nil
+}
+
 func WaitForControlSocket(socketPath string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for {

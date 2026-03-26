@@ -33,12 +33,14 @@ Current CLI workflow:
 /root/esar/tools/go/bin/ptyshare detach shared
 /root/esar/tools/go/bin/ptyshare release shared
 /root/esar/tools/go/bin/ptyshare current
+/root/esar/tools/go/bin/ptyshare screen shared
 /root/esar/tools/go/bin/ptyshare prompt
 ```
 
 Inside a shared session, single-session management commands default to the current session if you omit the name. This applies to:
 
 - `status`
+- `screen`
 - `control`
 - `release`
 - `detach`
@@ -94,6 +96,7 @@ Example setup:
 
 # inspect or replay later
 /root/esar/tools/go/bin/ptyshare status shared
+/root/esar/tools/go/bin/ptyshare screen shared
 /root/esar/tools/go/bin/ptyshare replay shared
 ```
 
@@ -124,6 +127,7 @@ PS1='$(/root/esar/tools/go/bin/ptyshare prompt)'"$PS1"
 Stopped-session behavior:
 
 - `attach <session>` replays prior recorded output if the session is stopped, then starts a fresh live session under the same name and attaches to it
+- `screen <session>` shows the current rendered text snapshot for a running session, or reconstructs one from the recorded stream for a stopped session
 - `replay <session>` replays prior recorded output only
 - `kill`, `clear`, and `rm` treat sessions without a live reachable control socket as stopped, even if old metadata or socket files remain on disk
 
@@ -132,4 +136,5 @@ Current TUI limitation:
 - shared shell control and handoff work
 - full-screen TUIs such as `vim` can be driven through the shared PTY
 - passive viewer rendering is still rough because `ptyshare` does not yet maintain a sidecar rendered-screen model
+- `screen` is the first step toward that sidecar model: it tracks a current text snapshot, cursor position, and best-effort alternate-screen state
 - this is the next major technical boundary, but it is not part of the current milestone

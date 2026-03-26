@@ -17,6 +17,7 @@ import (
 
 	"github.com/esar/tools/go/ptyshare/internal/control"
 	"github.com/esar/tools/go/ptyshare/internal/protocol"
+	"github.com/esar/tools/go/ptyshare/internal/termstate"
 )
 
 type Config struct {
@@ -35,17 +36,18 @@ type clientConn struct {
 }
 
 type runtime struct {
-	paths   Paths
-	config  Config
-	ln      net.Listener
-	ptmx    *os.File
-	record  *os.File
-	cmd     *exec.Cmd
-	mu      sync.Mutex
-	state   control.SessionState
-	clients map[string]*clientConn
-	recordCh chan []byte
+	paths      Paths
+	config     Config
+	ln         net.Listener
+	ptmx       *os.File
+	record     *os.File
+	cmd        *exec.Cmd
+	mu         sync.Mutex
+	state      control.SessionState
+	clients    map[string]*clientConn
+	recordCh   chan []byte
 	recordDone chan struct{}
+	term       *termstate.Model
 }
 
 const attachBacklogBytes int64 = 16 * 1024
@@ -63,12 +65,13 @@ func RunDaemon(cfg Config) error {
 	_ = os.Remove(paths.SocketPath)
 
 	rt := &runtime{
-		paths:   paths,
-		config:  cfg,
-		state:   control.NewSessionState(cfg.Name),
-		clients: map[string]*clientConn{},
-		recordCh: make(chan []byte, recordQueueSize),
+		paths:      paths,
+		config:     cfg,
+		state:      control.NewSessionState(cfg.Name),
+		clients:    map[string]*clientConn{},
+		recordCh:   make(chan []byte, recordQueueSize),
 		recordDone: make(chan struct{}),
+		term:       termstate.New(termstate.DefaultRows, termstate.DefaultCols),
 	}
 
 	if err := rt.startCommand(); err != nil {
@@ -113,6 +116,8 @@ func (rt *runtime) startCommand() error {
 	rt.state.PID = cmd.Process.Pid
 	rt.state.RecordPath = rt.paths.RecordPath
 	rt.state.StartedAt = time.Now()
+	rt.state.Rows = termstate.DefaultRows
+	rt.state.Cols = termstate.DefaultCols
 
 	if err := rt.writeMetadata(); err != nil {
 		return err
@@ -262,6 +267,13 @@ func (rt *runtime) handleConn(conn net.Conn) {
 			return
 		}
 		_ = rt.handleDetachConn(conn, req)
+	case protocol.MessageScreenReq:
+		var req protocol.ScreenRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			_ = sessionError(conn, "invalid screen request")
+			return
+		}
+		_ = rt.handleScreenConn(conn)
 	default:
 		_ = sessionError(conn, "unsupported control message")
 	}
@@ -315,7 +327,16 @@ func (rt *runtime) handleAttachConn(conn net.Conn, dec *json.Decoder, req protoc
 		cc.close()
 		return err
 	}
-	if backlog, err := readTail(rt.paths.RecordPath, attachBacklogBytes); err == nil && len(backlog) > 0 {
+	snapshot := rt.term.Snapshot()
+	if snapshot.Text != "" {
+		if err := cc.encode(protocol.OutputMessage{
+			Type:    protocol.MessageOutput,
+			Payload: termstate.RenderForTerminal(snapshot),
+		}); err != nil {
+			cc.close()
+			return err
+		}
+	} else if backlog, err := readTail(rt.paths.RecordPath, attachBacklogBytes); err == nil && len(backlog) > 0 {
 		if err := cc.encode(protocol.OutputMessage{
 			Type:    protocol.MessageOutput,
 			Payload: backlog,
@@ -399,12 +420,31 @@ func (rt *runtime) handleResize(msg protocol.ResizeMessage) error {
 	}
 	rt.state.Rows = msg.Size.Rows
 	rt.state.Cols = msg.Size.Cols
+	rt.term.Resize(msg.Size.Rows, msg.Size.Cols)
 	if client, ok := rt.state.Clients[msg.ClientID]; ok {
 		client.Rows = msg.Size.Rows
 		client.Cols = msg.Size.Cols
 		rt.state.Clients[msg.ClientID] = client
 	}
 	return pty.Setsize(rt.ptmx, &pty.Winsize{Rows: uint16(msg.Size.Rows), Cols: uint16(msg.Size.Cols)})
+}
+
+func (rt *runtime) handleScreenConn(conn net.Conn) error {
+	defer conn.Close()
+	snapshot := rt.term.Snapshot()
+	return json.NewEncoder(conn).Encode(protocol.ScreenResponse{
+		Type: protocol.MessageScreenResp,
+		OK:   true,
+		Snapshot: protocol.ScreenSnapshot{
+			Rows:      snapshot.Rows,
+			Cols:      snapshot.Cols,
+			CursorRow: snapshot.CursorRow,
+			CursorCol: snapshot.CursorCol,
+			Alternate: snapshot.Alternate,
+			Text:      snapshot.Text,
+			UpdatedAt: snapshot.UpdatedAt,
+		},
+	})
 }
 
 func (rt *runtime) handleAcquire(msg protocol.AcquireRequest) error {
@@ -511,6 +551,7 @@ func (rt *runtime) capturePTY() {
 		n, err := rt.ptmx.Read(buf)
 		if n > 0 {
 			chunk := append([]byte(nil), buf[:n]...)
+			rt.term.Feed(chunk)
 			rt.recordCh <- append([]byte(nil), chunk...)
 			rt.mu.Lock()
 			clients := make([]*clientConn, 0, len(rt.clients))
@@ -678,6 +719,8 @@ func (rt *runtime) metadataLocked() Metadata {
 		Running:       rt.state.Running,
 		SocketPath:    rt.paths.SocketPath,
 		RecordPath:    rt.paths.RecordPath,
+		Rows:          rt.state.Rows,
+		Cols:          rt.state.Cols,
 		StartedAt:     rt.state.StartedAt,
 		EndedAt:       rt.state.EndedAt,
 		Command:       rt.config.Command,

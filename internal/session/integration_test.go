@@ -98,7 +98,7 @@ func TestIntegrationFreshAttachReceivesRecentPromptOutput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadJSON output message: %v", err)
 	}
-	if !strings.Contains(string(msg.Payload), "Enter token: ") {
+	if !strings.Contains(string(msg.Payload), "Enter token:") {
 		t.Fatalf("attach backlog %q does not contain prompt", string(msg.Payload))
 	}
 }
@@ -158,6 +158,28 @@ func TestIntegrationNonReadingViewerDoesNotStallController(t *testing.T) {
 		t.Fatalf("sendInput exit: %v", err)
 	}
 	waitForDaemonExit(t, td.errCh)
+}
+
+func TestIntegrationQueryScreenShowsCurrentPrompt(t *testing.T) {
+	setTempCacheHome(t)
+
+	command := []string{"/bin/sh", "-c", "printf 'Enter token: '; IFS= read -r token; printf 'got:%s\\n' \"$token\"; sleep 5"}
+	td := startTestDaemon(t, uniqueTestSessionName("screen-int"), command, true)
+	defer td.stop(t)
+
+	waitForFileContains(t, td.paths.RecordPath, "Enter token: ")
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		snapshot, err := QueryScreen(td.paths, td.name)
+		if err == nil && strings.Contains(snapshot.Text, "Enter token:") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for prompt in screen snapshot")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 }
 
 func setTempCacheHome(t *testing.T) {

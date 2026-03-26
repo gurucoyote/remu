@@ -23,6 +23,8 @@ const (
 	MessageResize     MessageType = "resize"
 	MessageInput      MessageType = "input"
 	MessageOutput     MessageType = "output"
+	MessageScreenReq  MessageType = "screen_req"
+	MessageScreenResp MessageType = "screen_resp"
 	MessageError      MessageType = "error"
 )
 
@@ -94,6 +96,28 @@ type InputMessage struct {
 type OutputMessage struct {
 	Type    MessageType `json:"type"`
 	Payload []byte      `json:"payload"`
+}
+
+type ScreenRequest struct {
+	Type    MessageType `json:"type"`
+	Session string      `json:"session"`
+}
+
+type ScreenSnapshot struct {
+	Rows      int       `json:"rows"`
+	Cols      int       `json:"cols"`
+	CursorRow int       `json:"cursor_row"`
+	CursorCol int       `json:"cursor_col"`
+	Alternate bool      `json:"alternate"`
+	Text      string    `json:"text"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type ScreenResponse struct {
+	Type     MessageType    `json:"type"`
+	OK       bool           `json:"ok"`
+	Message  string         `json:"message,omitempty"`
+	Snapshot ScreenSnapshot `json:"snapshot"`
 }
 
 type ErrorMessage struct {

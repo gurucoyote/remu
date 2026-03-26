@@ -3,6 +3,7 @@ module github.com/esar/tools/go/ptyshare
 go 1.25.0
 
 require (
+	github.com/cliofy/govte v0.2.0
 	github.com/creack/pty v1.1.24
 	github.com/spf13/cobra v1.9.1
 	golang.org/x/term v0.41.0

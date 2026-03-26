@@ -22,6 +22,7 @@ func NewRootCmd() *cobra.Command {
 		newDaemonCmd(),
 		newListCmd(),
 		newStatusCmd(),
+		newScreenCmd(),
 		newCurrentCmd(),
 		newPromptCmd(),
 		newControlCmd(),

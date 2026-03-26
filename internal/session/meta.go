@@ -15,6 +15,8 @@ type Metadata struct {
 	Running       bool       `json:"running"`
 	SocketPath    string     `json:"socket_path"`
 	RecordPath    string     `json:"record_path"`
+	Rows          int        `json:"rows"`
+	Cols          int        `json:"cols"`
 	StartedAt     time.Time  `json:"started_at"`
 	EndedAt       *time.Time `json:"ended_at,omitempty"`
 	Command       []string   `json:"command,omitempty"`
