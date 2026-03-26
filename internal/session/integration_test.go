@@ -283,6 +283,39 @@ func TestIntegrationCursorPositionQueryIsAnsweredWithoutAttachedClients(t *testi
 	}
 }
 
+func TestIntegrationDAAndColorQueriesAreAnsweredWithoutAttachedClients(t *testing.T) {
+	setTempCacheHome(t)
+
+	replyPath := filepath.Join(t.TempDir(), "terminal-queries.reply")
+	command := []string{
+		"/bin/sh",
+		"-c",
+		"oldstty=$(stty -g); " +
+			"stty -icanon -echo min 0 time 5; " +
+			"printf '\\033[>c\\033]10;?\\a\\033]11;?\\a'; " +
+			"dd bs=1 count=96 of=" + shellQuote(replyPath) + " 2>/dev/null || true; " +
+			"stty \"$oldstty\"; " +
+			"sleep 5",
+	}
+	td := startTestDaemon(t, uniqueTestSessionName("query-da-osc-int"), command, true)
+	defer td.stop(t)
+
+	waitForFileContains(t, replyPath, defaultDA2Response)
+	waitForFileContains(t, replyPath, defaultForegroundReply)
+	waitForFileContains(t, replyPath, defaultBackgroundReply)
+
+	reply, err := os.ReadFile(replyPath)
+	if err != nil {
+		t.Fatalf("ReadFile reply: %v", err)
+	}
+	got := string(reply)
+	for _, want := range []string{defaultDA2Response, defaultForegroundReply, defaultBackgroundReply} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("reply %q missing %q", got, want)
+		}
+	}
+}
+
 func TestIntegrationQueryScreenTracksUnattendedBusyboxVi(t *testing.T) {
 	setTempCacheHome(t)
 	requireCommand(t, "vi")

@@ -211,3 +211,9 @@ So the correct near-term move is not "move all replies into the emulator". It is
 
 - keep the response shim narrow
 - only migrate reply classes into the emulator when tests prove the behavior matches what `ptyshare` wants
+
+This boundary is now covered by runtime tests:
+
+- unattended `CSI 6n` reply path
+- unattended `ESC[>c` reply expectation
+- unattended OSC 10/11 color-query replies
