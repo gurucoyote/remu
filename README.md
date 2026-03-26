@@ -28,6 +28,8 @@ Current CLI workflow:
 /root/esar/tools/go/bin/ptyshare new shared
 /root/esar/tools/go/bin/ptyshare attach shared
 /root/esar/tools/go/bin/ptyshare control shared
+/root/esar/tools/go/bin/ptyshare clear shared
+/root/esar/tools/go/bin/ptyshare rm shared
 /root/esar/tools/go/bin/ptyshare detach shared
 /root/esar/tools/go/bin/ptyshare release shared
 /root/esar/tools/go/bin/ptyshare current
@@ -54,6 +56,12 @@ Example setup:
 
 # hand control to the other attached side
 /root/esar/tools/go/bin/ptyshare control shared
+
+# clear old recorded history from a stopped session
+/root/esar/tools/go/bin/ptyshare clear shared
+
+# remove a stopped session completely
+/root/esar/tools/go/bin/ptyshare rm shared
 
 # detach the sole viewer from another shell
 /root/esar/tools/go/bin/ptyshare detach shared

@@ -65,3 +65,30 @@ func ListSessionNames(baseDir string) ([]string, error) {
 	sort.Strings(names)
 	return names, nil
 }
+
+func SessionRunning(paths Paths, sessionName string) (bool, error) {
+	if state, err := QueryStatus(paths, sessionName); err == nil {
+		return state.Running, nil
+	}
+	meta, err := ReadMetadata(paths.MetaPath)
+	if err != nil {
+		return false, err
+	}
+	return meta.Running, nil
+}
+
+func ClearSessionRecord(paths Paths) error {
+	meta, err := ReadMetadata(paths.MetaPath)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(paths.RecordPath); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	meta.BytesRecorded = 0
+	return WriteMetadata(paths.MetaPath, meta)
+}
+
+func RemoveSession(paths Paths) error {
+	return os.RemoveAll(paths.SessionDir)
+}

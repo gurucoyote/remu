@@ -1,0 +1,36 @@
+package app
+
+import (
+	"fmt"
+
+	"github.com/spf13/cobra"
+
+	"github.com/esar/tools/go/ptyshare/internal/session"
+)
+
+func newClearCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "clear <session>",
+		Short: "Clear recorded history for a stopped session",
+		Args:  requireSessionArg,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			sessionName := args[0]
+			paths, err := session.ResolvePaths(sessionName)
+			if err != nil {
+				return err
+			}
+			running, err := session.SessionRunning(paths, sessionName)
+			if err != nil {
+				return err
+			}
+			if running {
+				return fmt.Errorf("session %q is running; stop it before clearing history", sessionName)
+			}
+			if err := session.ClearSessionRecord(paths); err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "session %q history cleared\n", sessionName)
+			return err
+		},
+	}
+}
