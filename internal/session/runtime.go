@@ -466,8 +466,8 @@ func (rt *runtime) handleInput(msg protocol.InputMessage) error {
 
 func (rt *runtime) handleResize(msg protocol.ResizeMessage) error {
 	rt.mu.Lock()
-	defer rt.mu.Unlock()
 	if rt.state.ControllerClientID != msg.ClientID {
+		rt.mu.Unlock()
 		return nil
 	}
 	rt.state.Rows = msg.Size.Rows
@@ -478,7 +478,17 @@ func (rt *runtime) handleResize(msg protocol.ResizeMessage) error {
 		client.Cols = msg.Size.Cols
 		rt.state.Clients[msg.ClientID] = client
 	}
-	return pty.Setsize(rt.ptmx, &pty.Winsize{Rows: uint16(msg.Size.Rows), Cols: uint16(msg.Size.Cols)})
+	meta := rt.metadataLocked()
+	rt.mu.Unlock()
+	if err := pty.Setsize(rt.ptmx, &pty.Winsize{Rows: uint16(msg.Size.Rows), Cols: uint16(msg.Size.Cols)}); err != nil {
+		return err
+	}
+	if rt.cmd != nil && rt.cmd.Process != nil {
+		if err := syscall.Kill(-rt.cmd.Process.Pid, syscall.SIGWINCH); err != nil && err != syscall.ESRCH {
+			return err
+		}
+	}
+	return WriteMetadata(rt.paths.MetaPath, meta)
 }
 
 func (rt *runtime) handleScreenConn(conn net.Conn) error {

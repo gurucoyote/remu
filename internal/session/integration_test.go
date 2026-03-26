@@ -226,6 +226,62 @@ func TestIntegrationQueryScreenShowsCurrentPrompt(t *testing.T) {
 	}
 }
 
+func TestIntegrationResizeUpdatesPTYScreenAndMetadata(t *testing.T) {
+	setTempCacheHome(t)
+	requireCommand(t, "python3")
+
+	sizePath := filepath.Join(t.TempDir(), "resize-size.txt")
+	donePath := filepath.Join(t.TempDir(), "resize-done.txt")
+	td := startTestDaemon(t, uniqueTestSessionName("resize-shell-int"), []string{"/bin/sh"}, true)
+
+	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
+	defer c1.close()
+
+	waitForStatus(t, td.paths, td.name, func(state protocol.Status) bool {
+		return state.ControllerClientID == "c1"
+	})
+
+	if err := c1.sendResize(41, 101); err != nil {
+		t.Fatalf("sendResize: %v", err)
+	}
+
+	status := waitForStatus(t, td.paths, td.name, func(state protocol.Status) bool {
+		return state.Rows == 41 && state.Cols == 101
+	})
+	if status.Rows != 41 || status.Cols != 101 {
+		t.Fatalf("status size = %dx%d, want 41x101", status.Rows, status.Cols)
+	}
+
+	screen := waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return snapshot.Rows == 41 && snapshot.Cols == 101
+	})
+	if screen.Rows != 41 || screen.Cols != 101 {
+		t.Fatalf("screen size = %dx%d, want 41x101", screen.Rows, screen.Cols)
+	}
+
+	pythonCmd := "python3 -c 'import fcntl, struct, termios; rows, cols, _, _ = struct.unpack(\"HHHH\", fcntl.ioctl(0, termios.TIOCGWINSZ, struct.pack(\"HHHH\", 0, 0, 0, 0))); print(f\"{rows} {cols}\")' > " + shellQuote(sizePath)
+	if err := c1.sendInput("sh -c " + shellQuote(pythonCmd+"; printf ok > "+shellQuote(donePath)) + "\n"); err != nil {
+		t.Fatalf("sendInput child ioctl size: %v", err)
+	}
+	waitForFileContains(t, donePath, "ok")
+	sizeData, err := os.ReadFile(sizePath)
+	if err != nil {
+		t.Fatalf("ReadFile sizePath: %v", err)
+	}
+	gotSize := strings.TrimSpace(string(sizeData))
+	if gotSize != "41 101" {
+		t.Fatalf("child stty size = %q, want %q", gotSize, "41 101")
+	}
+
+	meta, err := ReadMetadata(td.paths.MetaPath)
+	if err != nil {
+		t.Fatalf("ReadMetadata: %v", err)
+	}
+	if meta.Rows != 41 || meta.Cols != 101 {
+		t.Fatalf("metadata size = %dx%d, want 41x101", meta.Rows, meta.Cols)
+	}
+}
+
 func TestIntegrationStartupSizeSeedsPTYAndScreen(t *testing.T) {
 	setTempCacheHome(t)
 
@@ -578,6 +634,64 @@ func TestIntegrationQueryScreenTracksVimCommandLinePrompt(t *testing.T) {
 		t.Fatalf("sendInput vim quit: %v", err)
 	}
 	waitForFileContains(t, donePath, "after-vim-cmdline")
+	if err := c1.sendInput("exit\n"); err != nil {
+		t.Fatalf("sendInput exit: %v", err)
+	}
+	waitForDaemonExit(t, td.errCh)
+}
+
+func TestIntegrationQueryScreenTracksVimCommandLinePromptAfterLiveResize(t *testing.T) {
+	setTempCacheHome(t)
+	requireCommand(t, "vim")
+
+	td := startTestDaemon(t, uniqueTestSessionName("vim-resize-cmdline-int"), []string{"/bin/sh"}, true)
+
+	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
+	defer c1.close()
+
+	filePath := filepath.Join(t.TempDir(), "vim-resize-cmdline.txt")
+	donePath := filepath.Join(t.TempDir(), "vim-resize-cmdline-done.txt")
+	content := "alpha\nbeta\n"
+	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	if err := c1.sendInput("vim -Nu NONE -n " + shellQuote(filePath) + "; printf 'after-vim-resize-cmdline\\n' > " + shellQuote(donePath) + "\n"); err != nil {
+		t.Fatalf("sendInput vim: %v", err)
+	}
+
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return strings.Contains(snapshot.Text, "alpha") && strings.Contains(snapshot.Text, "beta")
+	})
+
+	if err := c1.sendResize(17, 72); err != nil {
+		t.Fatalf("sendResize: %v", err)
+	}
+
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return snapshot.Rows == 17 && snapshot.Cols == 72 &&
+			snapshot.Alternate && strings.Contains(snapshot.Text, "alpha")
+	})
+
+	if err := c1.sendInput(":set nu"); err != nil {
+		t.Fatalf("sendInput vim cmdline: %v", err)
+	}
+
+	prompt := waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return snapshot.Rows == 17 && snapshot.Cols == 72 &&
+			snapshot.Alternate && strings.Contains(snapshot.Text, ":set nu")
+	})
+	if prompt.CursorRow < prompt.Rows-1 {
+		t.Fatalf("expected command prompt near bottom row after resize, got cursor row %d of %d", prompt.CursorRow, prompt.Rows)
+	}
+
+	if err := c1.sendInput("\x1b"); err != nil {
+		t.Fatalf("sendInput vim cmdline escape: %v", err)
+	}
+	if err := c1.sendInput(":q!\r"); err != nil {
+		t.Fatalf("sendInput vim quit: %v", err)
+	}
+	waitForFileContains(t, donePath, "after-vim-resize-cmdline")
 	if err := c1.sendInput("exit\n"); err != nil {
 		t.Fatalf("sendInput exit: %v", err)
 	}
@@ -1024,6 +1138,17 @@ func (c *attachedTestClient) sendInput(payload string) error {
 		Type:     protocol.MessageInput,
 		ClientID: c.id,
 		Payload:  []byte(payload),
+	})
+}
+
+func (c *attachedTestClient) sendResize(rows, cols int) error {
+	return SendJSON(c.conn, protocol.ResizeMessage{
+		Type:     protocol.MessageResize,
+		ClientID: c.id,
+		Size: protocol.Size{
+			Rows: rows,
+			Cols: cols,
+		},
 	})
 }
 
