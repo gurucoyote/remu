@@ -62,6 +62,25 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 		defer writeMu.Unlock()
 		return SendJSON(conn, msg)
 	}
+	sendResize := func() {
+		size, err := terminalSize()
+		if err != nil {
+			return
+		}
+		_ = send(protocol.ResizeMessage{
+			Type:     protocol.MessageResize,
+			ClientID: opts.ClientID,
+			Size:     size,
+		})
+	}
+	sendRedraw := func() {
+		sendResize()
+		_ = send(protocol.InputMessage{
+			Type:     protocol.MessageInput,
+			ClientID: opts.ClientID,
+			Payload:  []byte{0x0c}, // Ctrl-L redraw
+		})
+	}
 	setRole := func(role protocol.Role) {
 		roleMu.Lock()
 		currentRole = role
@@ -119,15 +138,7 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				size, err := terminalSize()
-				if err != nil {
-					continue
-				}
-				_ = send(protocol.ResizeMessage{
-					Type:     protocol.MessageResize,
-					ClientID: opts.ClientID,
-					Size:     size,
-				})
+				sendResize()
 			}
 		}
 	}()
@@ -274,6 +285,9 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 			if nextRole != "" && nextRole != getRole() {
 				setRole(nextRole)
 				fmt.Fprintf(os.Stderr, "role changed: %s\n", nextRole)
+				if nextRole == protocol.RoleController {
+					sendRedraw()
+				}
 			}
 			if !msg.State.Running {
 				return nil
