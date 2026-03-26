@@ -154,4 +154,5 @@ Current TUI limitation:
 - the current integration coverage now includes real BusyBox `less`, BusyBox `vi` live edit flow, and `vim -Nu NONE -n` startup, cursor-motion, and command-line prompt flows
 - passive viewer rendering is still rough because that model is not yet a full terminal review engine and is still being hardened for real TUIs
 - `screen` and `screen --watch` are the first practical consumers of that sidecar model
+- one current known gap is that some `vim` command-line teardown cases can still leave stale bottom-line text in the snapshot even when cursor state has already advanced correctly
 - this is the next major technical boundary, but it is not part of the current milestone

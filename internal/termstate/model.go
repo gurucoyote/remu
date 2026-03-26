@@ -3,9 +3,11 @@ package termstate
 import (
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/cliofy/govte"
 	"github.com/cliofy/govte/terminal"
@@ -188,6 +190,23 @@ func (p *performer) CsiDispatch(params *govte.Params, intermediates []byte, igno
 		}
 		return
 	}
+	switch action {
+	case 'L':
+		insertLines(p.model.activeBufferLocked(), firstMode(params, 1))
+		return
+	case 'M':
+		deleteLines(p.model.activeBufferLocked(), firstMode(params, 1))
+		return
+	case 'P':
+		deleteChars(p.model.activeBufferLocked(), firstMode(params, 1))
+		return
+	case 'X':
+		eraseChars(p.model.activeBufferLocked(), firstMode(params, 1))
+		return
+	case '@':
+		insertBlank(p.model.activeBufferLocked(), firstMode(params, 1))
+		return
+	}
 	p.model.activeBufferLocked().CsiDispatch(params, intermediates, ignore, action)
 }
 
@@ -208,6 +227,170 @@ func extractModes(params *govte.Params) []uint16 {
 		out = append(out, group[0])
 	}
 	return out
+}
+
+func firstMode(params *govte.Params, fallback int) int {
+	modes := extractModes(params)
+	if len(modes) == 0 || modes[0] == 0 {
+		return fallback
+	}
+	return int(modes[0])
+}
+
+func insertBlank(tb *terminal.TerminalBuffer, count int) {
+	if count <= 0 {
+		return
+	}
+	width := terminalWidth(tb)
+	cursor := terminalCursor(tb)
+	row := terminalRow(tb, cursor.Y)
+	row.EnsureWidth(width)
+	if cursor.X >= width {
+		return
+	}
+	if count > width-cursor.X {
+		count = width - cursor.X
+	}
+	copy(row.Columns[cursor.X+count:], row.Columns[cursor.X:width-count])
+	for i := 0; i < count; i++ {
+		row.Columns[cursor.X+i] = terminal.EmptyTerminalCharacter()
+	}
+	setTerminalRow(tb, cursor.Y, row)
+}
+
+func deleteChars(tb *terminal.TerminalBuffer, count int) {
+	if count <= 0 {
+		return
+	}
+	width := terminalWidth(tb)
+	cursor := terminalCursor(tb)
+	row := terminalRow(tb, cursor.Y)
+	row.EnsureWidth(width)
+	if cursor.X >= width {
+		return
+	}
+	if count > width-cursor.X {
+		count = width - cursor.X
+	}
+	copy(row.Columns[cursor.X:], row.Columns[cursor.X+count:])
+	for i := width - count; i < width; i++ {
+		row.Columns[i] = terminal.EmptyTerminalCharacter()
+	}
+	setTerminalRow(tb, cursor.Y, row)
+}
+
+func eraseChars(tb *terminal.TerminalBuffer, count int) {
+	if count <= 0 {
+		return
+	}
+	width := terminalWidth(tb)
+	cursor := terminalCursor(tb)
+	row := terminalRow(tb, cursor.Y)
+	row.EnsureWidth(width)
+	if cursor.X >= width {
+		return
+	}
+	if count > width-cursor.X {
+		count = width - cursor.X
+	}
+	for i := 0; i < count; i++ {
+		row.Columns[cursor.X+i] = terminal.EmptyTerminalCharacter()
+	}
+	setTerminalRow(tb, cursor.Y, row)
+}
+
+func insertLines(tb *terminal.TerminalBuffer, count int) {
+	if count <= 0 {
+		return
+	}
+	width := terminalWidth(tb)
+	cursor := terminalCursor(tb)
+	top, bottom := scrollBounds(tb)
+	if cursor.Y < top || cursor.Y > bottom {
+		return
+	}
+	if count > bottom-cursor.Y+1 {
+		count = bottom - cursor.Y + 1
+	}
+	viewport := terminalViewport(tb)
+	copy(viewport[cursor.Y+count:bottom+1], viewport[cursor.Y:bottom+1-count])
+	for i := 0; i < count; i++ {
+		viewport[cursor.Y+i] = terminal.NewRowWithWidth(width)
+	}
+}
+
+func deleteLines(tb *terminal.TerminalBuffer, count int) {
+	if count <= 0 {
+		return
+	}
+	width := terminalWidth(tb)
+	cursor := terminalCursor(tb)
+	top, bottom := scrollBounds(tb)
+	if cursor.Y < top || cursor.Y > bottom {
+		return
+	}
+	if count > bottom-cursor.Y+1 {
+		count = bottom - cursor.Y + 1
+	}
+	viewport := terminalViewport(tb)
+	copy(viewport[cursor.Y:bottom+1-count], viewport[cursor.Y+count:bottom+1])
+	for i := 0; i < count; i++ {
+		viewport[bottom-i] = terminal.NewRowWithWidth(width)
+	}
+}
+
+func terminalWidth(tb *terminal.TerminalBuffer) int {
+	return int(intField(tb, "width"))
+}
+
+func terminalHeight(tb *terminal.TerminalBuffer) int {
+	return int(intField(tb, "height"))
+}
+
+func terminalCursor(tb *terminal.TerminalBuffer) *terminal.Cursor {
+	return fieldPtr[terminal.Cursor](tb, "cursor")
+}
+
+func terminalViewport(tb *terminal.TerminalBuffer) []terminal.Row {
+	return *fieldPtr[[]terminal.Row](tb, "viewport")
+}
+
+func terminalRow(tb *terminal.TerminalBuffer, row int) terminal.Row {
+	viewport := terminalViewport(tb)
+	if row < 0 || row >= len(viewport) {
+		return terminal.NewRowWithWidth(terminalWidth(tb))
+	}
+	return viewport[row]
+}
+
+func setTerminalRow(tb *terminal.TerminalBuffer, row int, value terminal.Row) {
+	viewport := terminalViewport(tb)
+	if row < 0 || row >= len(viewport) {
+		return
+	}
+	viewport[row] = value
+}
+
+func scrollBounds(tb *terminal.TerminalBuffer) (int, int) {
+	height := terminalHeight(tb)
+	field := reflect.ValueOf(tb).Elem().FieldByName("scrollRegion")
+	if !field.IsValid() || field.IsNil() {
+		return 0, height - 1
+	}
+	region := field.Elem()
+	top := int(region.FieldByName("top").Int())
+	bottom := int(region.FieldByName("bottom").Int())
+	return top, bottom
+}
+
+func intField(tb *terminal.TerminalBuffer, name string) int64 {
+	field := reflect.ValueOf(tb).Elem().FieldByName(name)
+	return field.Int()
+}
+
+func fieldPtr[T any](tb *terminal.TerminalBuffer, name string) *T {
+	field := reflect.ValueOf(tb).Elem().FieldByName(name)
+	return (*T)(unsafe.Pointer(field.UnsafeAddr()))
 }
 
 func RenderForTerminal(snapshot Snapshot) []byte {

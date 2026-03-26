@@ -79,3 +79,28 @@ func TestModelTracksCursorRedrawOperations(t *testing.T) {
 		t.Fatalf("unexpected cursor row after redraw: %d", snapshot.CursorRow)
 	}
 }
+
+func TestModelDeletesCharactersAtCursor(t *testing.T) {
+	model := New(24, 80)
+	model.Feed([]byte("abcdef"))
+	model.Feed([]byte("\x1b[1;3H\x1b[2P"))
+
+	snapshot := model.Snapshot()
+	if !strings.Contains(snapshot.Text, "abef") {
+		t.Fatalf("snapshot %q missing deleted-char result", snapshot.Text)
+	}
+}
+
+func TestModelDeletesLinesAtCursor(t *testing.T) {
+	model := New(4, 20)
+	model.Feed([]byte("one\ntwo\nthree"))
+	model.Feed([]byte("\x1b[2;1H\x1b[1M"))
+
+	snapshot := model.Snapshot()
+	if strings.Contains(snapshot.Text, "two") {
+		t.Fatalf("snapshot %q kept deleted line", snapshot.Text)
+	}
+	if !strings.Contains(snapshot.Text, "three") {
+		t.Fatalf("snapshot %q missing shifted line", snapshot.Text)
+	}
+}
