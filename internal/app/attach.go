@@ -2,6 +2,10 @@ package app
 
 import (
 	"context"
+	"fmt"
+	"io"
+	"os"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -18,12 +22,47 @@ func newAttachCmd() *cobra.Command {
 		Short: "Attach to an existing session",
 		Args:  requireSessionArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			paths, err := session.ResolvePaths(args[0])
+			sessionName := args[0]
+			paths, err := session.ResolvePaths(sessionName)
 			if err != nil {
 				return err
 			}
+			if state, err := session.QueryStatus(paths, sessionName); err == nil && state.Running {
+				return session.AttachInteractive(context.Background(), paths, session.AttachOptions{
+					Session:     sessionName,
+					ClientID:    chooseClientID(clientID),
+					WantControl: !viewer,
+					Force:       force,
+				})
+			}
+
+			meta, err := session.ReadMetadata(paths.MetaPath)
+			if err != nil {
+				return fmt.Errorf("session %q is not running and no prior session data exists", sessionName)
+			}
+
+			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "ptyshare: replaying previous session %q\n", sessionName); err != nil {
+				return err
+			}
+			if err := replaySessionRecord(cmd.OutOrStdout(), paths.RecordPath); err != nil {
+				return err
+			}
+
+			binary, err := os.Executable()
+			if err != nil {
+				return err
+			}
+			if err := session.SpawnDaemon(binary, session.Config{
+				Name:    sessionName,
+				Command: meta.Command,
+			}); err != nil {
+				return err
+			}
+			if err := session.WaitForControlSocket(paths.SocketPath, 3*time.Second); err != nil {
+				return err
+			}
 			return session.AttachInteractive(context.Background(), paths, session.AttachOptions{
-				Session:     args[0],
+				Session:     sessionName,
 				ClientID:    chooseClientID(clientID),
 				WantControl: !viewer,
 				Force:       force,
@@ -34,4 +73,17 @@ func newAttachCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&viewer, "viewer", false, "attach as viewer")
 	cmd.Flags().StringVar(&clientID, "client-id", "", "explicit client id")
 	return cmd
+}
+
+func replaySessionRecord(w io.Writer, path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	defer f.Close()
+	_, err = io.Copy(w, f)
+	return err
 }

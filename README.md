@@ -70,3 +70,8 @@ Example setup:
 ```
 
 Inside the shared shell, `PTYSHARE_SESSION` is also set, so prompt integration is possible if desired.
+
+Stopped-session behavior:
+
+- `attach <session>` replays prior recorded output if the session is stopped, then starts a fresh live session under the same name and attaches to it
+- `replay <session>` replays prior recorded output only
