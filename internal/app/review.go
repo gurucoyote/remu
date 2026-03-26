@@ -1,0 +1,232 @@
+package app
+
+import (
+	"fmt"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/spf13/cobra"
+
+	"github.com/esar/tools/go/ptyshare/internal/protocol"
+	"github.com/esar/tools/go/ptyshare/internal/session"
+)
+
+func newScreenLineCmd() *cobra.Command {
+	var lineNumber int
+
+	cmd := &cobra.Command{
+		Use:   "screen-line [session]",
+		Short: "Show a single line from the current rendered screen",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			sessionName, err := resolveSessionArg(args)
+			if err != nil {
+				return err
+			}
+			paths, err := session.ResolvePaths(sessionName)
+			if err != nil {
+				return err
+			}
+
+			snapshot, err := loadScreenSnapshot(paths, sessionName)
+			if err != nil {
+				return err
+			}
+			line, lineIdx, err := snapshotLine(snapshot, lineNumber)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%d:%s", lineIdx, line)
+			return err
+		},
+	}
+	cmd.Flags().IntVar(&lineNumber, "line", 0, "1-based line number; defaults to the cursor line")
+	return cmd
+}
+
+func newScreenWordCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "screen-word [session]",
+		Short: "Show the word around the cursor on the rendered screen",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			sessionName, err := resolveSessionArg(args)
+			if err != nil {
+				return err
+			}
+			paths, err := session.ResolvePaths(sessionName)
+			if err != nil {
+				return err
+			}
+
+			snapshot, err := loadScreenSnapshot(paths, sessionName)
+			if err != nil {
+				return err
+			}
+			word, err := snapshotWord(snapshot)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprint(cmd.OutOrStdout(), word)
+			return err
+		},
+	}
+}
+
+func newScreenSearchCmd() *cobra.Command {
+	var caseSensitive bool
+
+	cmd := &cobra.Command{
+		Use:   "screen-search <query> [session]",
+		Short: "Search the current rendered screen for text",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) < 1 || len(args) > 2 {
+				return fmt.Errorf("requires a query and optional session name")
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			query := args[0]
+			sessionArgs := []string{}
+			if len(args) == 2 {
+				sessionArgs = []string{args[1]}
+			}
+
+			sessionName, err := resolveSessionArg(sessionArgs)
+			if err != nil {
+				return err
+			}
+			paths, err := session.ResolvePaths(sessionName)
+			if err != nil {
+				return err
+			}
+
+			snapshot, err := loadScreenSnapshot(paths, sessionName)
+			if err != nil {
+				return err
+			}
+			match, err := searchSnapshot(snapshot, query, caseSensitive)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%d:%d:%s", match.Line, match.Column, match.Text)
+			return err
+		},
+	}
+	cmd.Flags().BoolVar(&caseSensitive, "case-sensitive", false, "match case exactly")
+	return cmd
+}
+
+func snapshotLine(snapshot protocol.ScreenSnapshot, explicitLine int) (string, int, error) {
+	lines := snapshotLines(snapshot)
+	if len(lines) == 0 {
+		return "", 0, fmt.Errorf("screen is empty")
+	}
+
+	line := explicitLine
+	if line <= 0 {
+		line = snapshot.CursorRow
+	}
+	if line <= 0 {
+		line = 1
+	}
+	if line > len(lines) {
+		return "", 0, fmt.Errorf("line %d is outside the visible screen", line)
+	}
+	return lines[line-1], line, nil
+}
+
+func snapshotWord(snapshot protocol.ScreenSnapshot) (string, error) {
+	line, _, err := snapshotLine(snapshot, 0)
+	if err != nil {
+		return "", err
+	}
+	runes := []rune(line)
+	if len(runes) == 0 {
+		return "", fmt.Errorf("cursor line is empty")
+	}
+
+	cursor := snapshot.CursorCol - 1
+	if cursor < 0 {
+		cursor = 0
+	}
+	if cursor >= len(runes) {
+		cursor = len(runes) - 1
+	}
+
+	idx := cursor
+	if !isWordRune(runes[idx]) {
+		left := idx - 1
+		for left >= 0 && !isWordRune(runes[left]) {
+			left--
+		}
+		if left >= 0 {
+			idx = left
+		} else {
+			right := cursor + 1
+			for right < len(runes) && !isWordRune(runes[right]) {
+				right++
+			}
+			if right >= len(runes) {
+				return "", fmt.Errorf("no word found on cursor line")
+			}
+			idx = right
+		}
+	}
+
+	start := idx
+	for start > 0 && isWordRune(runes[start-1]) {
+		start--
+	}
+	end := idx
+	for end < len(runes)-1 && isWordRune(runes[end+1]) {
+		end++
+	}
+	return string(runes[start : end+1]), nil
+}
+
+type screenMatch struct {
+	Line   int
+	Column int
+	Text   string
+}
+
+func searchSnapshot(snapshot protocol.ScreenSnapshot, query string, caseSensitive bool) (screenMatch, error) {
+	lines := snapshotLines(snapshot)
+	if query == "" {
+		return screenMatch{}, fmt.Errorf("query must not be empty")
+	}
+
+	needle := query
+	if !caseSensitive {
+		needle = strings.ToLower(query)
+	}
+	for i, line := range lines {
+		haystack := line
+		if !caseSensitive {
+			haystack = strings.ToLower(line)
+		}
+		byteIdx := strings.Index(haystack, needle)
+		if byteIdx < 0 {
+			continue
+		}
+		return screenMatch{
+			Line:   i + 1,
+			Column: utf8.RuneCountInString(line[:byteIdx]) + 1,
+			Text:   line,
+		}, nil
+	}
+	return screenMatch{}, fmt.Errorf("query not found on visible screen")
+}
+
+func snapshotLines(snapshot protocol.ScreenSnapshot) []string {
+	if snapshot.Text == "" {
+		return nil
+	}
+	return strings.Split(snapshot.Text, "\n")
+}
+
+func isWordRune(r rune) bool {
+	return !unicode.IsSpace(r)
+}

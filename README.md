@@ -34,6 +34,9 @@ Current CLI workflow:
 /root/esar/tools/go/bin/ptyshare release shared
 /root/esar/tools/go/bin/ptyshare current
 /root/esar/tools/go/bin/ptyshare screen shared
+/root/esar/tools/go/bin/ptyshare screen-line shared
+/root/esar/tools/go/bin/ptyshare screen-word shared
+/root/esar/tools/go/bin/ptyshare screen-search prompt shared
 /root/esar/tools/go/bin/ptyshare prompt
 ```
 
@@ -41,6 +44,9 @@ Inside a shared session, single-session management commands default to the curre
 
 - `status`
 - `screen`
+- `screen-line`
+- `screen-word`
+- `screen-search`
 - `control`
 - `release`
 - `detach`
@@ -97,6 +103,9 @@ Example setup:
 # inspect or replay later
 /root/esar/tools/go/bin/ptyshare status shared
 /root/esar/tools/go/bin/ptyshare screen shared
+/root/esar/tools/go/bin/ptyshare screen-line shared
+/root/esar/tools/go/bin/ptyshare screen-word shared
+/root/esar/tools/go/bin/ptyshare screen-search token shared
 /root/esar/tools/go/bin/ptyshare replay shared
 ```
 
@@ -128,6 +137,9 @@ Stopped-session behavior:
 
 - `attach <session>` replays prior recorded output if the session is stopped, then starts a fresh live session under the same name and attaches to it
 - `screen <session>` shows the current rendered text snapshot for a running session, or reconstructs one from the recorded stream for a stopped session
+- `screen-line <session>` shows one visible line, defaulting to the cursor line
+- `screen-word <session>` shows the word around the cursor on the visible screen
+- `screen-search <query> <session>` searches the visible screen text and returns the first match with line and column
 - `replay <session>` replays prior recorded output only
 - `kill`, `clear`, and `rm` treat sessions without a live reachable control socket as stopped, even if old metadata or socket files remain on disk
 
