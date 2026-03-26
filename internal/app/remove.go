@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -14,23 +15,39 @@ func newRemoveCmd() *cobra.Command {
 		Short: "Remove a stopped session completely",
 		Args:  requireSessionArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			sessionName := args[0]
-			paths, err := session.ResolvePaths(sessionName)
+			targets, err := expandSessionPattern(args[0])
 			if err != nil {
 				return err
 			}
-			running, err := session.SessionRunning(paths, sessionName)
-			if err != nil {
-				return err
+			var failures []string
+			for _, sessionName := range targets {
+				if err := removeOneSession(cmd, sessionName); err != nil {
+					failures = append(failures, err.Error())
+				}
 			}
-			if running {
-				return fmt.Errorf("session %q is running; stop it before removing", sessionName)
+			if len(failures) > 0 {
+				return fmt.Errorf(strings.Join(failures, "; "))
 			}
-			if err := session.RemoveSession(paths); err != nil {
-				return err
-			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "session %q removed\n", sessionName)
-			return err
+			return nil
 		},
 	}
+}
+
+func removeOneSession(cmd *cobra.Command, sessionName string) error {
+	paths, err := session.ResolvePaths(sessionName)
+	if err != nil {
+		return err
+	}
+	running, err := session.SessionRunning(paths, sessionName)
+	if err != nil {
+		return err
+	}
+	if running {
+		return fmt.Errorf("session %q is running; stop it before removing", sessionName)
+	}
+	if err := session.RemoveSession(paths); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(cmd.OutOrStdout(), "session %q removed\n", sessionName)
+	return err
 }

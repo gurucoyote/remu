@@ -3,9 +3,12 @@ package app
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/esar/tools/go/ptyshare/internal/protocol"
+	"github.com/esar/tools/go/ptyshare/internal/session"
 )
 
 func chooseClientID(explicit string) string {
@@ -91,4 +94,33 @@ func resolveDetachTarget(state protocol.Status, explicit string) (string, error)
 		return state.Clients[0].ID, nil
 	}
 	return "", fmt.Errorf("no detachable viewer client inferred; use --client-id")
+}
+
+func expandSessionPattern(pattern string) ([]string, error) {
+	baseDir, err := session.DefaultBaseDir()
+	if err != nil {
+		return nil, err
+	}
+	names, err := session.ListSessionNames(baseDir)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.ContainsAny(pattern, "*?[") {
+		return []string{pattern}, nil
+	}
+
+	matches := make([]string, 0, len(names))
+	for _, name := range names {
+		ok, err := filepath.Match(pattern, name)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			matches = append(matches, name)
+		}
+	}
+	if len(matches) == 0 {
+		return nil, fmt.Errorf("no sessions match %q", pattern)
+	}
+	return matches, nil
 }

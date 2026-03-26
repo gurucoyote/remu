@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"os"
+	"strings"
 	"syscall"
 	"time"
 
@@ -17,36 +18,56 @@ func newKillCmd() *cobra.Command {
 		Short: "Stop a session",
 		Args:  requireSessionArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			sessionName := args[0]
-			paths, err := session.ResolvePaths(sessionName)
+			targets, err := expandSessionPattern(args[0])
 			if err != nil {
 				return err
 			}
-			meta, err := session.ReadMetadata(paths.MetaPath)
-			if err != nil {
-				return err
+			var failures []string
+			for _, sessionName := range targets {
+				if err := killOneSession(cmd, sessionName); err != nil {
+					failures = append(failures, err.Error())
+				}
 			}
-			proc, err := os.FindProcess(meta.PID)
-			if err != nil {
-				return err
+			if len(failures) > 0 {
+				return fmt.Errorf(strings.Join(failures, "; "))
 			}
-			if err := proc.Signal(syscall.SIGTERM); err != nil {
-				return err
-			}
-			if waitForStopped(paths, sessionName, 3*time.Second) {
-				_, err := fmt.Fprintf(cmd.OutOrStdout(), "session %q stopped\n", sessionName)
-				return err
-			}
-			if err := proc.Signal(syscall.SIGKILL); err != nil {
-				return err
-			}
-			if waitForStopped(paths, sessionName, 2*time.Second) {
-				_, err := fmt.Fprintf(cmd.OutOrStdout(), "session %q killed\n", sessionName)
-				return err
-			}
-			return fmt.Errorf("session %q is still running after kill attempt", sessionName)
+			return nil
 		},
 	}
+}
+
+func killOneSession(cmd *cobra.Command, sessionName string) error {
+	paths, err := session.ResolvePaths(sessionName)
+	if err != nil {
+		return err
+	}
+	meta, err := session.ReadMetadata(paths.MetaPath)
+	if err != nil {
+		return err
+	}
+	if !meta.Running {
+		_, err := fmt.Fprintf(cmd.OutOrStdout(), "session %q already stopped\n", sessionName)
+		return err
+	}
+	proc, err := os.FindProcess(meta.PID)
+	if err != nil {
+		return err
+	}
+	if err := proc.Signal(syscall.SIGTERM); err != nil {
+		return err
+	}
+	if waitForStopped(paths, sessionName, 3*time.Second) {
+		_, err := fmt.Fprintf(cmd.OutOrStdout(), "session %q stopped\n", sessionName)
+		return err
+	}
+	if err := proc.Signal(syscall.SIGKILL); err != nil {
+		return err
+	}
+	if waitForStopped(paths, sessionName, 2*time.Second) {
+		_, err := fmt.Fprintf(cmd.OutOrStdout(), "session %q killed\n", sessionName)
+		return err
+	}
+	return fmt.Errorf("session %q is still running after kill attempt", sessionName)
 }
 
 func waitForStopped(paths session.Paths, sessionName string, timeout time.Duration) bool {

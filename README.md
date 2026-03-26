@@ -63,6 +63,10 @@ Example setup:
 # remove a stopped session completely
 /root/esar/tools/go/bin/ptyshare rm shared
 
+# wildcard bulk cleanup (quote globs so the shell does not expand them locally)
+/root/esar/tools/go/bin/ptyshare kill 'shared-*'
+/root/esar/tools/go/bin/ptyshare rm 'old-*'
+
 # detach the sole viewer from another shell
 /root/esar/tools/go/bin/ptyshare detach shared
 
