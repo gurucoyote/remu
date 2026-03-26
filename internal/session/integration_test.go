@@ -129,6 +129,37 @@ func TestIntegrationStoppedSessionCanRestartSameName(t *testing.T) {
 	}
 }
 
+func TestIntegrationNonReadingViewerDoesNotStallController(t *testing.T) {
+	setTempCacheHome(t)
+
+	td := startTestDaemon(t, uniqueTestSessionName("slow-viewer-int"), []string{"/bin/sh"}, true)
+
+	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
+	defer c1.close()
+	c2 := attachTestClient(t, td.paths, td.name, "c2", false, false)
+	defer c2.close()
+
+	waitForStatus(t, td.paths, td.name, func(state protocol.Status) bool {
+		return state.ControllerClientID == "c1" && len(state.Clients) == 2
+	})
+
+	donePath := filepath.Join(t.TempDir(), "controller-done.txt")
+	cmd := "i=0; while [ $i -lt 4000 ]; do printf 'viewer-backpressure-line-%04d\\n' \"$i\"; i=$((i+1)); done; printf 'done\\n' > " + shellQuote(donePath) + "\n"
+	if err := c1.sendInput(cmd); err != nil {
+		t.Fatalf("sendInput output burst: %v", err)
+	}
+
+	waitForFileContains(t, donePath, "done")
+	waitForStatus(t, td.paths, td.name, func(state protocol.Status) bool {
+		return state.ControllerClientID == "c1"
+	})
+
+	if err := c1.sendInput("exit\n"); err != nil {
+		t.Fatalf("sendInput exit: %v", err)
+	}
+	waitForDaemonExit(t, td.errCh)
+}
+
 func setTempCacheHome(t *testing.T) {
 	t.Helper()
 	base, err := os.MkdirTemp("", "psit-")
@@ -310,4 +341,8 @@ func waitForFileContains(t *testing.T, path, needle string) {
 
 func uniqueTestSessionName(prefix string) string {
 	return prefix + "-" + strings.ReplaceAll(time.Now().Format("150405.000000000"), ".", "-")
+}
+
+func shellQuote(path string) string {
+	return "'" + strings.ReplaceAll(path, "'", "'\"'\"'") + "'"
 }
