@@ -36,6 +36,17 @@ Current CLI workflow:
 /root/esar/tools/go/bin/ptyshare prompt
 ```
 
+Inside a shared session, single-session management commands default to the current session if you omit the name. This applies to:
+
+- `status`
+- `control`
+- `release`
+- `detach`
+- `replay`
+- `kill`
+- `clear`
+- `rm`
+
 In the normal two-party case, `control` promotes the sole viewer to controller and `release` works without requiring client IDs.
 If a viewer temporarily takes control from an existing controller, a later `release` or detach returns control to the previous controller if that client is still attached.
 

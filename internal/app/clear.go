@@ -10,11 +10,14 @@ import (
 
 func newClearCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "clear <session>",
+		Use:   "clear [session]",
 		Short: "Clear recorded history for a stopped session",
-		Args:  requireSessionArg,
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			sessionName := args[0]
+			sessionName, err := resolveSessionArg(args)
+			if err != nil {
+				return err
+			}
 			paths, err := session.ResolvePaths(sessionName)
 			if err != nil {
 				return err

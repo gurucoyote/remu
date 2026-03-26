@@ -11,11 +11,15 @@ import (
 
 func newRemoveCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "rm <session>",
+		Use:   "rm [session]",
 		Short: "Remove a stopped session completely",
-		Args:  requireSessionArg,
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			targets, err := expandSessionPattern(args[0])
+			sessionArg, err := resolveSessionArg(args)
+			if err != nil {
+				return err
+			}
+			targets, err := expandSessionPattern(sessionArg)
 			if err != nil {
 				return err
 			}

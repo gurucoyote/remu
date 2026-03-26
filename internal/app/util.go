@@ -26,6 +26,16 @@ func explicitClientID(id string) (string, error) {
 	return "", fmt.Errorf("--client-id is required for this command")
 }
 
+func resolveSessionArg(args []string) (string, error) {
+	if len(args) > 0 && args[0] != "" {
+		return args[0], nil
+	}
+	if current := os.Getenv("PTYSHARE_SESSION"); current != "" {
+		return current, nil
+	}
+	return "", fmt.Errorf("session name is required unless PTYSHARE_SESSION is set")
+}
+
 func resolveControlTarget(state protocol.Status, explicit string) (string, error) {
 	if explicit != "" {
 		return explicit, nil

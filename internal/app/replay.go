@@ -11,11 +11,15 @@ import (
 
 func newReplayCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "replay <session>",
+		Use:   "replay [session]",
 		Short: "Replay or dump recorded session output",
-		Args:  requireSessionArg,
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			paths, err := session.ResolvePaths(args[0])
+			sessionName, err := resolveSessionArg(args)
+			if err != nil {
+				return err
+			}
+			paths, err := session.ResolvePaths(sessionName)
 			if err != nil {
 				return err
 			}

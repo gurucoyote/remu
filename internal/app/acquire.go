@@ -11,20 +11,24 @@ func newAcquireCmd() *cobra.Command {
 	var clientID string
 
 	cmd := &cobra.Command{
-		Use:   "acquire <session>",
+		Use:   "acquire [session]",
 		Short: "Acquire control of a session",
 		Hidden: true,
-		Args:  requireSessionArg,
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			sessionName, err := resolveSessionArg(args)
+			if err != nil {
+				return err
+			}
 			id, err := explicitClientID(clientID)
 			if err != nil {
 				return err
 			}
-			paths, err := session.ResolvePaths(args[0])
+			paths, err := session.ResolvePaths(sessionName)
 			if err != nil {
 				return err
 			}
-			return session.SendAcquire(paths, args[0], id, force)
+			return session.SendAcquire(paths, sessionName, id, force)
 		},
 	}
 

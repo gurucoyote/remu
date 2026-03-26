@@ -15,11 +15,15 @@ import (
 
 func newKillCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "kill <session>",
+		Use:   "kill [session]",
 		Short: "Stop a session",
-		Args:  requireSessionArg,
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			targets, err := expandSessionPattern(args[0])
+			sessionArg, err := resolveSessionArg(args)
+			if err != nil {
+				return err
+			}
+			targets, err := expandSessionPattern(sessionArg)
 			if err != nil {
 				return err
 			}

@@ -10,15 +10,19 @@ import (
 
 func newStatusCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "status <session>",
+		Use:   "status [session]",
 		Short: "Show session status",
-		Args:  requireSessionArg,
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			paths, err := session.ResolvePaths(args[0])
+			sessionName, err := resolveSessionArg(args)
 			if err != nil {
 				return err
 			}
-			state, err := session.QueryStatus(paths, args[0])
+			paths, err := session.ResolvePaths(sessionName)
+			if err != nil {
+				return err
+			}
+			state, err := session.QueryStatus(paths, sessionName)
 			if err != nil {
 				meta, metaErr := session.ReadMetadata(paths.MetaPath)
 				if metaErr != nil {

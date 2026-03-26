@@ -12,11 +12,14 @@ func newDetachCmd() *cobra.Command {
 	var clientID string
 
 	cmd := &cobra.Command{
-		Use:   "detach <session>",
+		Use:   "detach [session]",
 		Short: "Detach an attached client from a session",
-		Args:  requireSessionArg,
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			sessionName := args[0]
+			sessionName, err := resolveSessionArg(args)
+			if err != nil {
+				return err
+			}
 			paths, err := session.ResolvePaths(sessionName)
 			if err != nil {
 				return err
