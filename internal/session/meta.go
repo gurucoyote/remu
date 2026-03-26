@@ -87,8 +87,15 @@ func SessionRunning(paths Paths, sessionName string) (bool, error) {
 }
 
 func isStaleStoppedSession(paths Paths, meta Metadata) bool {
-	_, err := os.Stat(paths.SocketPath)
-	return err != nil
+	if _, err := os.Stat(paths.SocketPath); err != nil {
+		return true
+	}
+	conn, err := DialControl(paths.SocketPath)
+	if err != nil {
+		return true
+	}
+	_ = conn.Close()
+	return false
 }
 
 func ClearSessionRecord(paths Paths) error {

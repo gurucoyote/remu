@@ -35,7 +35,8 @@ Current CLI workflow:
 /root/esar/tools/go/bin/ptyshare current
 ```
 
-In the normal two-party case, `control` promotes the sole viewer to controller and `release` drops the current controller without requiring client IDs.
+In the normal two-party case, `control` promotes the sole viewer to controller and `release` works without requiring client IDs.
+If a viewer temporarily takes control from an existing controller, a later `release` or detach returns control to the previous controller if that client is still attached.
 
 Current interactive controls while attached:
 
@@ -87,3 +88,4 @@ Stopped-session behavior:
 
 - `attach <session>` replays prior recorded output if the session is stopped, then starts a fresh live session under the same name and attaches to it
 - `replay <session>` replays prior recorded output only
+- `kill`, `clear`, and `rm` treat sessions without a live reachable control socket as stopped, even if old metadata or socket files remain on disk
