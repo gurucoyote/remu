@@ -26,9 +26,12 @@ type Config struct {
 }
 
 type clientConn struct {
-	id   string
-	conn net.Conn
-	enc  *json.Encoder
+	id     string
+	conn   net.Conn
+	enc    *json.Encoder
+	sendCh chan any
+	done   chan struct{}
+	once   sync.Once
 }
 
 type runtime struct {
@@ -41,9 +44,13 @@ type runtime struct {
 	mu      sync.Mutex
 	state   control.SessionState
 	clients map[string]*clientConn
+	recordCh chan []byte
+	recordDone chan struct{}
 }
 
 const attachBacklogBytes int64 = 16 * 1024
+const clientSendQueueSize = 64
+const recordQueueSize = 64
 
 func RunDaemon(cfg Config) error {
 	paths, err := ResolvePaths(cfg.Name)
@@ -60,6 +67,8 @@ func RunDaemon(cfg Config) error {
 		config:  cfg,
 		state:   control.NewSessionState(cfg.Name),
 		clients: map[string]*clientConn{},
+		recordCh: make(chan []byte, recordQueueSize),
+		recordDone: make(chan struct{}),
 	}
 
 	if err := rt.startCommand(); err != nil {
@@ -109,6 +118,7 @@ func (rt *runtime) startCommand() error {
 		return err
 	}
 
+	go rt.writeRecordLoop()
 	go rt.capturePTY()
 	go rt.waitChild()
 	return nil
@@ -179,6 +189,9 @@ func (rt *runtime) writeInjectedShEnv() (string, error) {
 }
 
 func (rt *runtime) serve() error {
+	if err := rt.ensureSocketAvailable(); err != nil {
+		return err
+	}
 	ln, err := net.Listen("unix", rt.paths.SocketPath)
 	if err != nil {
 		return fmt.Errorf("listen on control socket: %w", err)
@@ -288,34 +301,33 @@ func (rt *runtime) handleAttachConn(conn net.Conn, dec *json.Decoder, req protoc
 		}
 	}
 	current := rt.state.Clients[req.ClientID]
-	cc := &clientConn{
-		id:   req.ClientID,
-		conn: conn,
-		enc:  json.NewEncoder(conn),
-	}
-	rt.clients[req.ClientID] = cc
 	status := rt.snapshotStatusLocked()
 	rt.mu.Unlock()
 
-	if err := cc.enc.Encode(protocol.AttachResponse{
+	cc := newClientConn(req.ClientID, conn)
+	if err := cc.encode(protocol.AttachResponse{
 		Type:    protocol.MessageAttachResp,
 		OK:      true,
 		Message: attachMessage,
 		Role:    current.Role,
 		State:   status,
 	}); err != nil {
-		rt.detachClient(req.ClientID)
+		cc.close()
 		return err
 	}
 	if backlog, err := readTail(rt.paths.RecordPath, attachBacklogBytes); err == nil && len(backlog) > 0 {
-		if err := cc.enc.Encode(protocol.OutputMessage{
+		if err := cc.encode(protocol.OutputMessage{
 			Type:    protocol.MessageOutput,
 			Payload: backlog,
 		}); err != nil {
-			rt.detachClient(req.ClientID)
+			cc.close()
 			return err
 		}
 	}
+	go rt.writeClient(cc)
+	rt.mu.Lock()
+	rt.clients[req.ClientID] = cc
+	rt.mu.Unlock()
 
 	for {
 		var raw json.RawMessage
@@ -462,7 +474,7 @@ func (rt *runtime) handleDetach(msg protocol.DetachRequest) error {
 		return fmt.Errorf("unknown client")
 	}
 	if c, ok := rt.clients[msg.ClientID]; ok {
-		_ = c.conn.Close()
+		c.close()
 		delete(rt.clients, msg.ClientID)
 	}
 	rt.state = control.DetachClient(rt.state, msg.ClientID)
@@ -484,7 +496,7 @@ func (rt *runtime) handleDetachConn(conn net.Conn, msg protocol.DetachRequest) e
 func (rt *runtime) detachClient(clientID string) {
 	rt.mu.Lock()
 	if c, ok := rt.clients[clientID]; ok {
-		_ = c.conn.Close()
+		c.close()
 		delete(rt.clients, clientID)
 	}
 	rt.state = control.DetachClient(rt.state, clientID)
@@ -493,26 +505,44 @@ func (rt *runtime) detachClient(clientID string) {
 }
 
 func (rt *runtime) capturePTY() {
+	defer close(rt.recordCh)
 	buf := make([]byte, 16*1024)
 	for {
 		n, err := rt.ptmx.Read(buf)
 		if n > 0 {
 			chunk := append([]byte(nil), buf[:n]...)
+			rt.recordCh <- append([]byte(nil), chunk...)
 			rt.mu.Lock()
-			written, _ := rt.record.Write(chunk)
-			rt.state.BytesRecorded += int64(written)
-			_ = rt.writeMetadataLocked()
+			clients := make([]*clientConn, 0, len(rt.clients))
 			for _, client := range rt.clients {
-				_ = client.enc.Encode(protocol.OutputMessage{
-					Type:    protocol.MessageOutput,
-					Payload: chunk,
-				})
+				clients = append(clients, client)
 			}
 			rt.mu.Unlock()
+			msg := protocol.OutputMessage{
+				Type:    protocol.MessageOutput,
+				Payload: chunk,
+			}
+			for _, client := range clients {
+				if !client.trySend(msg) {
+					go rt.detachClient(client.id)
+				}
+			}
 		}
 		if err != nil {
 			return
 		}
+	}
+}
+
+func (rt *runtime) writeRecordLoop() {
+	defer close(rt.recordDone)
+	for chunk := range rt.recordCh {
+		written, _ := rt.record.Write(chunk)
+		rt.mu.Lock()
+		rt.state.BytesRecorded += int64(written)
+		meta := rt.metadataLocked()
+		rt.mu.Unlock()
+		_ = WriteMetadata(rt.paths.MetaPath, meta)
 	}
 }
 
@@ -522,16 +552,21 @@ func (rt *runtime) waitChild() {
 	now := time.Now()
 	rt.state.Running = false
 	rt.state.EndedAt = &now
-	_ = rt.writeMetadataLocked()
+	meta := rt.metadataLocked()
+	clients := make([]*clientConn, 0, len(rt.clients))
 	for _, client := range rt.clients {
-		_ = client.enc.Encode(protocol.StatusResponse{
+		clients = append(clients, client)
+	}
+	for _, client := range clients {
+		_ = client.trySend(protocol.StatusResponse{
 			Type:  protocol.MessageStatusResp,
 			OK:    true,
 			State: rt.snapshotStatusLocked(),
 		})
-		_ = client.conn.Close()
+		client.close()
 	}
 	rt.mu.Unlock()
+	_ = WriteMetadata(rt.paths.MetaPath, meta)
 	if rt.ln != nil {
 		_ = rt.ln.Close()
 	}
@@ -577,10 +612,13 @@ func (rt *runtime) sendError(clientID, msg string) error {
 	if !ok {
 		return nil
 	}
-	return client.enc.Encode(protocol.ErrorMessage{
+	if !client.trySend(protocol.ErrorMessage{
 		Type:    protocol.MessageError,
 		Message: msg,
-	})
+	}) {
+		go rt.detachClient(clientID)
+	}
+	return nil
 }
 
 func (rt *runtime) applyAcquireLocked(clientID string, force bool) (control.SessionState, error) {
@@ -594,12 +632,12 @@ func (rt *runtime) applyReleaseLocked(clientID string) (control.SessionState, er
 func (rt *runtime) broadcastStatusLocked() error {
 	state := rt.snapshotStatusLocked()
 	for _, client := range rt.clients {
-		if err := client.enc.Encode(protocol.StatusResponse{
+		if !client.trySend(protocol.StatusResponse{
 			Type:  protocol.MessageStatusResp,
 			OK:    true,
 			State: state,
-		}); err != nil {
-			return err
+		}) {
+			go rt.detachClient(client.id)
 		}
 	}
 	return nil
@@ -612,7 +650,29 @@ func (rt *runtime) writeMetadata() error {
 }
 
 func (rt *runtime) writeMetadataLocked() error {
-	return WriteMetadata(rt.paths.MetaPath, Metadata{
+	return WriteMetadata(rt.paths.MetaPath, rt.metadataLocked())
+}
+
+func (rt *runtime) isRunning() bool {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.state.Running
+}
+
+func (rt *runtime) cleanup() {
+	if rt.recordDone != nil {
+		<-rt.recordDone
+	}
+	if rt.ptmx != nil {
+		_ = rt.ptmx.Close()
+	}
+	if rt.record != nil {
+		_ = rt.record.Close()
+	}
+}
+
+func (rt *runtime) metadataLocked() Metadata {
+	return Metadata{
 		Name:          rt.state.Name,
 		PID:           rt.state.PID,
 		Running:       rt.state.Running,
@@ -623,21 +683,6 @@ func (rt *runtime) writeMetadataLocked() error {
 		Command:       rt.config.Command,
 		NoPrompt:      rt.config.NoPrompt,
 		BytesRecorded: rt.state.BytesRecorded,
-	})
-}
-
-func (rt *runtime) isRunning() bool {
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	return rt.state.Running
-}
-
-func (rt *runtime) cleanup() {
-	if rt.ptmx != nil {
-		_ = rt.ptmx.Close()
-	}
-	if rt.record != nil {
-		_ = rt.record.Close()
 	}
 }
 
@@ -646,6 +691,75 @@ func sessionError(conn net.Conn, msg string) error {
 		Type:    protocol.MessageError,
 		Message: msg,
 	})
+}
+
+func (rt *runtime) ensureSocketAvailable() error {
+	if _, err := os.Stat(rt.paths.SocketPath); err == nil {
+		if conn, err := DialControl(rt.paths.SocketPath); err == nil {
+			_ = conn.Close()
+			return fmt.Errorf("session %q already exists and is running", rt.config.Name)
+		}
+		if err := os.Remove(rt.paths.SocketPath); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("remove stale control socket: %w", err)
+		}
+	}
+	return nil
+}
+
+func newClientConn(id string, conn net.Conn) *clientConn {
+	return &clientConn{
+		id:     id,
+		conn:   conn,
+		enc:    json.NewEncoder(conn),
+		sendCh: make(chan any, clientSendQueueSize),
+		done:   make(chan struct{}),
+	}
+}
+
+func (c *clientConn) trySend(msg any) bool {
+	select {
+	case <-c.done:
+		return false
+	default:
+	}
+	select {
+	case <-c.done:
+		return false
+	case c.sendCh <- msg:
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *clientConn) close() {
+	c.once.Do(func() {
+		close(c.done)
+		_ = c.conn.Close()
+	})
+}
+
+func (c *clientConn) encode(msg any) error {
+	if err := c.conn.SetWriteDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		return err
+	}
+	defer c.conn.SetWriteDeadline(time.Time{})
+	return c.enc.Encode(msg)
+}
+
+func (rt *runtime) writeClient(client *clientConn) {
+	for {
+		select {
+		case <-client.done:
+			return
+		case msg := <-client.sendCh:
+			if err := client.encode(msg); err != nil {
+				client.close()
+				rt.detachClient(client.id)
+				return
+			}
+		}
+	}
 }
 
 func readTail(path string, maxBytes int64) ([]byte, error) {

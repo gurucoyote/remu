@@ -28,10 +28,7 @@ func newNewCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if state, err := session.QueryStatus(paths, sessionName); err == nil && state.Running {
-				return sessionExistsError(sessionName)
-			}
-			if meta, err := session.ReadMetadata(paths.MetaPath); err == nil && meta.Running {
+			if running, err := session.SessionRunning(paths, sessionName); err == nil && running {
 				return sessionExistsError(sessionName)
 			}
 			binary, err := os.Executable()

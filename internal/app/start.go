@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -17,6 +18,14 @@ func newStartCmd() *cobra.Command {
 		Short: "Create a detached session",
 		Args:  requireSessionArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			paths, err := session.ResolvePaths(args[0])
+			if err != nil {
+				return err
+			}
+			running, err := session.SessionRunning(paths, args[0])
+			if err == nil && running {
+				return sessionExistsError(args[0])
+			}
 			binary, err := os.Executable()
 			if err != nil {
 				return err
@@ -26,6 +35,9 @@ func newStartCmd() *cobra.Command {
 				Command:  args[1:],
 				NoPrompt: noPrompt,
 			}); err != nil {
+				return err
+			}
+			if err := session.WaitForControlSocket(paths.SocketPath, 3*time.Second); err != nil {
 				return err
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "started session %q\n", args[0])

@@ -35,7 +35,8 @@ func newListCmd() *cobra.Command {
 					continue
 				}
 				status := "stopped"
-				if meta.Running {
+				running, err := session.SessionRunning(paths, name)
+				if err == nil && running {
 					status = "running"
 				}
 				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\tpid=%d\tbytes=%d\n", name, status, meta.PID, meta.BytesRecorded); err != nil {

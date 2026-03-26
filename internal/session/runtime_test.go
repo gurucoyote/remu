@@ -1,6 +1,7 @@
 package session
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,6 +143,28 @@ func TestReadTailReturnsWholeFileWhenShorterThanLimit(t *testing.T) {
 	}
 	if string(got) != "hello" {
 		t.Fatalf("readTail = %q, want %q", string(got), "hello")
+	}
+}
+
+func TestEnsureSocketAvailableRejectsLiveSession(t *testing.T) {
+	base := t.TempDir()
+	socketPath := filepath.Join(base, "control.sock")
+	ln, err := net.Listen("unix", socketPath)
+	if err != nil {
+		t.Fatalf("listen unix: %v", err)
+	}
+	defer ln.Close()
+
+	rt := &runtime{
+		paths: Paths{
+			SocketPath: socketPath,
+		},
+		config: Config{
+			Name: "codex",
+		},
+	}
+	if err := rt.ensureSocketAvailable(); err == nil {
+		t.Fatal("ensureSocketAvailable returned nil, want error")
 	}
 }
 
