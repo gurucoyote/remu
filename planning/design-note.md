@@ -151,6 +151,7 @@ Responsibilities:
 - track cursor position
 - handle wrapping and scrolling
 - support alternate screen
+- seed initial `LINES`/`COLUMNS` environment from PTY size so unattended TUIs have a sane startup size baseline
 - answer basic terminal queries for the PTY child when TUIs probe for device attributes or colors, with cursor-position queries handled only under constrained conditions because they can interact badly with interactive shell editing
 - retain enough history or snapshots for review
 - optionally track attributes when needed for later accessibility work

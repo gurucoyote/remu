@@ -243,6 +243,45 @@ func TestIntegrationCursorPositionQueryIsAnsweredWithoutAttachedClients(t *testi
 	}
 }
 
+func TestIntegrationQueryScreenTracksUnattendedBusyboxVi(t *testing.T) {
+	setTempCacheHome(t)
+	requireCommand(t, "vi")
+
+	filePath := filepath.Join(t.TempDir(), "busybox-vi-unattended.txt")
+	content := "alpha\nbeta\ngamma\n"
+	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	td := startTestDaemon(t, uniqueTestSessionName("vi-unattended-int"), []string{"/bin/sh", "-c", "vi " + shellQuote(filePath)}, true)
+	defer td.stop(t)
+
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return snapshot.Alternate &&
+			strings.Contains(snapshot.Text, "alpha") &&
+			strings.Contains(snapshot.Text, "gamma")
+	})
+}
+
+func TestIntegrationQueryScreenTracksUnattendedVim(t *testing.T) {
+	setTempCacheHome(t)
+	requireCommand(t, "vim")
+
+	filePath := filepath.Join(t.TempDir(), "vim-unattended.txt")
+	content := "vim unattended\nsecond line\n"
+	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	td := startTestDaemon(t, uniqueTestSessionName("vim-unattended-int"), []string{"/bin/sh", "-c", "vim -Nu NONE -n " + shellQuote(filePath)}, true)
+	defer td.stop(t)
+
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return snapshot.Alternate &&
+			(strings.Contains(snapshot.Text, "vim unattended") || strings.Contains(snapshot.Text, filepath.Base(filePath)))
+	})
+}
+
 func TestIntegrationQueryScreenTracksAlternateScreen(t *testing.T) {
 	setTempCacheHome(t)
 

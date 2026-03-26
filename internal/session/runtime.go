@@ -105,7 +105,7 @@ func (rt *runtime) startCommand() error {
 	}
 
 	cmd := exec.Command(command[0], command[1:]...)
-	cmd.Env = buildChildEnv(rt.config.Name, extraEnv...)
+	cmd.Env = buildChildEnv(rt.config.Name, termstate.DefaultRows, termstate.DefaultCols, extraEnv...)
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
 		return fmt.Errorf("start pty command: %w", err)
@@ -159,13 +159,15 @@ func (rt *runtime) prepareCommand(command []string) ([]string, []string, error) 
 	}
 }
 
-func buildChildEnv(sessionName string, extraEnv ...string) []string {
+func buildChildEnv(sessionName string, rows, cols int, extraEnv ...string) []string {
 	env := append([]string(nil), os.Environ()...)
 	term := os.Getenv("TERM")
 	if term == "" || term == "dumb" {
 		env = upsertEnv(env, "TERM", defaultTerm)
 	}
 	env = upsertEnv(env, "PTYSHARE_SESSION", sessionName)
+	env = upsertEnv(env, "LINES", fmt.Sprintf("%d", rows))
+	env = upsertEnv(env, "COLUMNS", fmt.Sprintf("%d", cols))
 	for _, kv := range extraEnv {
 		key, value, ok := strings.Cut(kv, "=")
 		if !ok {

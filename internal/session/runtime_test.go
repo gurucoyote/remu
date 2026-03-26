@@ -119,21 +119,27 @@ func TestPrepareCommandSkipsInjectionWhenNoPrompt(t *testing.T) {
 func TestBuildChildEnvNormalizesDumbTerm(t *testing.T) {
 	t.Setenv("TERM", "dumb")
 
-	env := buildChildEnv("codex")
+	env := buildChildEnv("codex", 24, 80)
 	if !containsEnv(env, "TERM="+defaultTerm) {
 		t.Fatalf("expected TERM=%s in child env, got %#v", defaultTerm, env)
 	}
 	if !containsEnv(env, "PTYSHARE_SESSION=codex") {
 		t.Fatalf("expected PTYSHARE_SESSION in child env, got %#v", env)
 	}
+	if !containsEnv(env, "LINES=24") || !containsEnv(env, "COLUMNS=80") {
+		t.Fatalf("expected size env in child env, got %#v", env)
+	}
 }
 
 func TestBuildChildEnvPreservesUsableTerm(t *testing.T) {
 	t.Setenv("TERM", "screen-256color")
 
-	env := buildChildEnv("codex")
+	env := buildChildEnv("codex", 30, 100)
 	if !containsEnv(env, "TERM=screen-256color") {
 		t.Fatalf("expected TERM to be preserved, got %#v", env)
+	}
+	if !containsEnv(env, "LINES=30") || !containsEnv(env, "COLUMNS=100") {
+		t.Fatalf("expected size env in child env, got %#v", env)
 	}
 }
 
