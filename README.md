@@ -33,6 +33,7 @@ Current CLI workflow:
 /root/esar/tools/go/bin/ptyshare detach shared
 /root/esar/tools/go/bin/ptyshare release shared
 /root/esar/tools/go/bin/ptyshare current
+/root/esar/tools/go/bin/ptyshare prompt
 ```
 
 In the normal two-party case, `control` promotes the sole viewer to controller and `release` works without requiring client IDs.
@@ -84,8 +85,29 @@ Example setup:
 
 Inside the shared shell, `PTYSHARE_SESSION` is also set, so prompt integration is possible if desired.
 
+Prompt helper:
+
+```sh
+/root/esar/tools/go/bin/ptyshare prompt
+```
+
+It prints a short marker such as `[pty:shared] ` when run inside a shared session and prints nothing outside one.
+
+Minimal Bash example:
+
+```sh
+PS1='$(/root/esar/tools/go/bin/ptyshare prompt)'"$PS1"
+```
+
 Stopped-session behavior:
 
 - `attach <session>` replays prior recorded output if the session is stopped, then starts a fresh live session under the same name and attaches to it
 - `replay <session>` replays prior recorded output only
 - `kill`, `clear`, and `rm` treat sessions without a live reachable control socket as stopped, even if old metadata or socket files remain on disk
+
+Current TUI limitation:
+
+- shared shell control and handoff work
+- full-screen TUIs such as `vim` can be driven through the shared PTY
+- passive viewer rendering is still rough because `ptyshare` does not yet maintain a sidecar rendered-screen model
+- this is the next major technical boundary, but it is not part of the current milestone
