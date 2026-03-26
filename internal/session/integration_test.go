@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -222,6 +223,75 @@ func TestIntegrationQueryScreenRestoresPrimaryAfterAlternateExit(t *testing.T) {
 	}
 }
 
+func TestIntegrationQueryScreenTracksLess(t *testing.T) {
+	setTempCacheHome(t)
+	requireCommand(t, "less")
+
+	td := startTestDaemon(t, uniqueTestSessionName("less-int"), []string{"/bin/sh"}, true)
+
+	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
+	defer c1.close()
+
+	filePath := filepath.Join(t.TempDir(), "less-screen.txt")
+	donePath := filepath.Join(t.TempDir(), "less-done.txt")
+	content := "less line one\nless line two\nless line three\n"
+	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	if err := c1.sendInput("less " + shellQuote(filePath) + "; printf 'after-less\\n' > " + shellQuote(donePath) + "\n"); err != nil {
+		t.Fatalf("sendInput less: %v", err)
+	}
+
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return strings.Contains(snapshot.Text, "less line one") &&
+			strings.Contains(snapshot.Text, "less line three")
+	})
+
+	if err := c1.sendInput("q"); err != nil {
+		t.Fatalf("sendInput less quit: %v", err)
+	}
+	waitForFileContains(t, donePath, "after-less")
+	if err := c1.sendInput("exit\n"); err != nil {
+		t.Fatalf("sendInput exit: %v", err)
+	}
+	waitForDaemonExit(t, td.errCh)
+}
+
+func TestIntegrationQueryScreenTracksVimStartupAndQuit(t *testing.T) {
+	setTempCacheHome(t)
+	requireCommand(t, "vim")
+
+	td := startTestDaemon(t, uniqueTestSessionName("vim-int"), []string{"/bin/sh"}, true)
+
+	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
+	defer c1.close()
+
+	filePath := filepath.Join(t.TempDir(), "vim-screen.txt")
+	donePath := filepath.Join(t.TempDir(), "vim-done.txt")
+	content := "vim screen probe\nsecond line\n"
+	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	if err := c1.sendInput("vim -Nu NONE -n " + shellQuote(filePath) + "; printf 'after-vim\\n' > " + shellQuote(donePath) + "\n"); err != nil {
+		t.Fatalf("sendInput vim: %v", err)
+	}
+
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return strings.Contains(snapshot.Text, "vim screen probe") || strings.Contains(snapshot.Text, filepath.Base(filePath))
+	})
+
+	if err := c1.sendInput(":q!\r"); err != nil {
+		t.Fatalf("sendInput vim quit: %v", err)
+	}
+	waitForFileContains(t, donePath, "after-vim")
+	if err := c1.sendInput("exit\n"); err != nil {
+		t.Fatalf("sendInput exit: %v", err)
+	}
+	waitForDaemonExit(t, td.errCh)
+}
+
 func setTempCacheHome(t *testing.T) {
 	t.Helper()
 	base, err := os.MkdirTemp("", "psit-")
@@ -382,6 +452,26 @@ func waitForStatus(t *testing.T, paths Paths, sessionName string, pred func(prot
 	}
 }
 
+func waitForScreen(t *testing.T, paths Paths, sessionName string, pred func(protocol.ScreenSnapshot) bool) protocol.ScreenSnapshot {
+	t.Helper()
+
+	deadline := time.Now().Add(5 * time.Second)
+	var last protocol.ScreenSnapshot
+	for {
+		snapshot, err := QueryScreen(paths, sessionName)
+		if err == nil {
+			last = snapshot
+			if pred(snapshot) {
+				return snapshot
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for screen snapshot for %s; last alternate=%v cursor=%d,%d text=%q", sessionName, last.Alternate, last.CursorRow, last.CursorCol, last.Text)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
 func waitForFileContains(t *testing.T, path, needle string) {
 	t.Helper()
 
@@ -407,4 +497,11 @@ func uniqueTestSessionName(prefix string) string {
 
 func shellQuote(path string) string {
 	return "'" + strings.ReplaceAll(path, "'", "'\"'\"'") + "'"
+}
+
+func requireCommand(t *testing.T, name string) {
+	t.Helper()
+	if _, err := exec.LookPath(name); err != nil {
+		t.Skipf("%s not installed: %v", name, err)
+	}
 }
