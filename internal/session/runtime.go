@@ -581,7 +581,7 @@ func (rt *runtime) capturePTY() {
 		n, err := rt.ptmx.Read(buf)
 		if n > 0 {
 			chunk := append([]byte(nil), buf[:n]...)
-			filtered, replies := rt.queries.Process(chunk, rt.term.Snapshot)
+			filtered, replies := rt.queries.Process(chunk, rt.term.Snapshot, rt.allowCursorQueryReply)
 			if len(filtered) > 0 {
 				rt.term.Feed(filtered)
 			}
@@ -611,6 +611,12 @@ func (rt *runtime) capturePTY() {
 			return
 		}
 	}
+}
+
+func (rt *runtime) allowCursorQueryReply() bool {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return len(rt.clients) == 0
 }
 
 func (rt *runtime) writeRecordLoop() {

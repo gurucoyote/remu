@@ -216,6 +216,33 @@ func TestIntegrationTerminalQueriesDoNotLeakToClients(t *testing.T) {
 	}
 }
 
+func TestIntegrationCursorPositionQueryIsAnsweredWithoutAttachedClients(t *testing.T) {
+	setTempCacheHome(t)
+
+	replyPath := filepath.Join(t.TempDir(), "cursor-query.reply")
+	command := []string{
+		"/bin/sh",
+		"-c",
+		"oldstty=$(stty -g); " +
+			"stty -icanon -echo min 1 time 0; " +
+			"printf '\\033[6n'; " +
+			"dd bs=1 count=6 of=" + shellQuote(replyPath) + " 2>/dev/null; " +
+			"stty \"$oldstty\"; " +
+			"sleep 5",
+	}
+	td := startTestDaemon(t, uniqueTestSessionName("query-cpr-int"), command, true)
+	defer td.stop(t)
+
+	waitForFileContains(t, replyPath, "\x1b[")
+	reply, err := os.ReadFile(replyPath)
+	if err != nil {
+		t.Fatalf("ReadFile reply: %v", err)
+	}
+	if got := string(reply); got != "\x1b[1;1R" {
+		t.Fatalf("cursor position reply = %q, want %q", got, "\x1b[1;1R")
+	}
+}
+
 func TestIntegrationQueryScreenTracksAlternateScreen(t *testing.T) {
 	setTempCacheHome(t)
 

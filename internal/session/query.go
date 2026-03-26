@@ -17,7 +17,7 @@ type terminalQueryResponder struct {
 	pending []byte
 }
 
-func (r *terminalQueryResponder) Process(chunk []byte, snapshot func() termstate.Snapshot) ([]byte, [][]byte) {
+func (r *terminalQueryResponder) Process(chunk []byte, snapshot func() termstate.Snapshot, allowCursorQuery func() bool) ([]byte, [][]byte) {
 	if len(chunk) == 0 && len(r.pending) == 0 {
 		return nil, nil
 	}
@@ -30,7 +30,7 @@ func (r *terminalQueryResponder) Process(chunk []byte, snapshot func() termstate
 	cursor := 0
 
 	for cursor < len(data) {
-		consumed, forward, reply, partial := matchTerminalQuery(data[cursor:], snapshot)
+		consumed, forward, reply, partial := matchTerminalQuery(data[cursor:], snapshot, allowCursorQuery)
 		switch {
 		case partial:
 			r.pending = append(r.pending[:0], data[cursor:]...)
@@ -57,7 +57,7 @@ func (r *terminalQueryResponder) Process(chunk []byte, snapshot func() termstate
 	return out.Bytes(), replies
 }
 
-func matchTerminalQuery(data []byte, snapshot func() termstate.Snapshot) (consumed int, forward []byte, reply []byte, partial bool) {
+func matchTerminalQuery(data []byte, snapshot func() termstate.Snapshot, allowCursorQuery func() bool) (consumed int, forward []byte, reply []byte, partial bool) {
 	if len(data) == 0 || data[0] != 0x1b {
 		return 0, nil, nil, false
 	}
@@ -67,7 +67,7 @@ func matchTerminalQuery(data []byte, snapshot func() termstate.Snapshot) (consum
 
 	switch data[1] {
 	case '[':
-		return matchCSIQuery(data, snapshot)
+		return matchCSIQuery(data, snapshot, allowCursorQuery)
 	case ']':
 		return matchOSCQuery(data)
 	default:
@@ -75,7 +75,7 @@ func matchTerminalQuery(data []byte, snapshot func() termstate.Snapshot) (consum
 	}
 }
 
-func matchCSIQuery(data []byte, snapshot func() termstate.Snapshot) (int, []byte, []byte, bool) {
+func matchCSIQuery(data []byte, snapshot func() termstate.Snapshot, allowCursorQuery func() bool) (int, []byte, []byte, bool) {
 	end := -1
 	for i := 2; i < len(data); i++ {
 		if data[i] >= 0x40 && data[i] <= 0x7e {
@@ -91,9 +91,40 @@ func matchCSIQuery(data []byte, snapshot func() termstate.Snapshot) (int, []byte
 	switch string(seq) {
 	case "\x1b[>c":
 		return len(seq), nil, []byte(defaultDA2Response), false
+	case "\x1b[6n":
+		if allowCursorQuery != nil && allowCursorQuery() {
+			s := snapshot()
+			row, col := s.CursorRow, s.CursorCol
+			if row < 1 {
+				row = 1
+			}
+			if col < 1 {
+				col = 1
+			}
+			return len(seq), nil, []byte(cursorPositionReply(row, col)), false
+		}
+		return len(seq), seq, nil, false
 	default:
 		return len(seq), seq, nil, false
 	}
+}
+
+func cursorPositionReply(row, col int) string {
+	return "\x1b[" + itoa(row) + ";" + itoa(col) + "R"
+}
+
+func itoa(v int) string {
+	if v == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	for v > 0 {
+		i--
+		buf[i] = byte('0' + (v % 10))
+		v /= 10
+	}
+	return string(buf[i:])
 }
 
 func matchOSCQuery(data []byte) (int, []byte, []byte, bool) {

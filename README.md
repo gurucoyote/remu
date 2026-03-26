@@ -154,6 +154,7 @@ Current TUI limitation:
 - the current integration coverage now includes real BusyBox `less`, BusyBox `vi` live edit flow, and `vim -Nu NONE -n` startup, cursor-motion, command-line prompt, insert-mode, and search flows
 - session children now normalize `TERM` away from `dumb`, so TUIs started through `ptyshare` get a sane interactive terminal baseline even when the launcher environment is non-interactive
 - `ptyshare` now also intercepts a very small set of terminal probes centrally, currently focused on the safer startup queries observed from `vim` such as device-attribute and color probes
+- cursor-position queries (`CSI 6n`) are only answered centrally when no terminal clients are attached; with live attached clients they are still left alone so `ptyshare` does not interfere with interactive shell editing
 - passive viewer rendering is still rough because that model is not yet a full terminal review engine and is still being hardened for real TUIs
 - `screen` and `screen --watch` are the first practical consumers of that sidecar model
 - the next major technical boundary is terminal query/response behavior for TUIs that probe the terminal more deeply, especially cursor-position queries; `ptyshare` still models output far more than it emulates a full terminal
