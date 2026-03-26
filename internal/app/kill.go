@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -41,12 +42,16 @@ func killOneSession(cmd *cobra.Command, sessionName string) error {
 	if err != nil {
 		return err
 	}
-	meta, err := session.ReadMetadata(paths.MetaPath)
+	running, err := session.SessionRunning(paths, sessionName)
 	if err != nil {
 		return err
 	}
-	if !meta.Running {
+	if !running {
 		_, err := fmt.Fprintf(cmd.OutOrStdout(), "session %q already stopped\n", sessionName)
+		return err
+	}
+	meta, err := session.ReadMetadata(paths.MetaPath)
+	if err != nil {
 		return err
 	}
 	proc, err := os.FindProcess(meta.PID)
@@ -54,6 +59,10 @@ func killOneSession(cmd *cobra.Command, sessionName string) error {
 		return err
 	}
 	if err := proc.Signal(syscall.SIGTERM); err != nil {
+		if errors.Is(err, os.ErrProcessDone) || err == syscall.ESRCH {
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "session %q already stopped\n", sessionName)
+			return err
+		}
 		return err
 	}
 	if waitForStopped(paths, sessionName, 3*time.Second) {
@@ -61,6 +70,10 @@ func killOneSession(cmd *cobra.Command, sessionName string) error {
 		return err
 	}
 	if err := proc.Signal(syscall.SIGKILL); err != nil {
+		if errors.Is(err, os.ErrProcessDone) || err == syscall.ESRCH {
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "session %q already stopped\n", sessionName)
+			return err
+		}
 		return err
 	}
 	if waitForStopped(paths, sessionName, 2*time.Second) {
