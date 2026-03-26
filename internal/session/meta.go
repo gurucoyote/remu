@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"syscall"
 	"time"
 )
 
@@ -88,21 +87,8 @@ func SessionRunning(paths Paths, sessionName string) (bool, error) {
 }
 
 func isStaleStoppedSession(paths Paths, meta Metadata) bool {
-	if meta.PID <= 0 {
-		return true
-	}
-	if _, err := os.Stat(paths.SocketPath); err == nil {
-		return false
-	}
-	return !processExists(meta.PID)
-}
-
-func processExists(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	err := syscall.Kill(pid, 0)
-	return err == nil || err == syscall.EPERM
+	_, err := os.Stat(paths.SocketPath)
+	return err != nil
 }
 
 func ClearSessionRecord(paths Paths) error {

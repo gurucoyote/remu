@@ -1,6 +1,7 @@
 package session
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -20,7 +21,7 @@ func TestSessionRunningMarksStaleMetadataStopped(t *testing.T) {
 	started := time.Now().Add(-time.Minute)
 	meta := Metadata{
 		Name:       "stale",
-		PID:        0,
+		PID:        os.Getpid(),
 		Running:    true,
 		SocketPath: paths.SocketPath,
 		RecordPath: paths.RecordPath,
