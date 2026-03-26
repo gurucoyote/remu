@@ -751,6 +751,74 @@ func TestIntegrationQueryScreenClearsVimCommandLinePromptOnEscape(t *testing.T) 
 	waitForDaemonExit(t, td.errCh)
 }
 
+func TestIntegrationQueryScreenClearsVimCommandLinePromptAfterLiveResize(t *testing.T) {
+	setTempCacheHome(t)
+	requireCommand(t, "vim")
+
+	td := startTestDaemon(t, uniqueTestSessionName("vim-cmdline-clear-resize-int"), []string{"/bin/sh"}, true)
+
+	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
+	defer c1.close()
+
+	filePath := filepath.Join(t.TempDir(), "vim-cmdline-clear-resize.txt")
+	donePath := filepath.Join(t.TempDir(), "vim-cmdline-clear-resize-done.txt")
+	content := "alpha\nbeta\n"
+	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	if err := c1.sendInput("vim -Nu NONE -n " + shellQuote(filePath) + "; printf 'after-vim-cmdline-clear-resize\\n' > " + shellQuote(donePath) + "\n"); err != nil {
+		t.Fatalf("sendInput vim: %v", err)
+	}
+
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return strings.Contains(snapshot.Text, "alpha") && strings.Contains(snapshot.Text, "beta")
+	})
+
+	if err := c1.sendResize(17, 72); err != nil {
+		t.Fatalf("sendResize: %v", err)
+	}
+
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return snapshot.Rows == 17 && snapshot.Cols == 72 &&
+			snapshot.Alternate && strings.Contains(snapshot.Text, "alpha")
+	})
+
+	if err := c1.sendInput(":set nu"); err != nil {
+		t.Fatalf("sendInput vim cmdline: %v", err)
+	}
+
+	prompt := waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return snapshot.Rows == 17 && snapshot.Cols == 72 &&
+			snapshot.Alternate && strings.Contains(snapshot.Text, ":set nu")
+	})
+	if prompt.CursorRow < prompt.Rows-1 {
+		t.Fatalf("expected command prompt near bottom row after resize, got cursor row %d of %d", prompt.CursorRow, prompt.Rows)
+	}
+
+	if err := c1.sendInput("\x1b"); err != nil {
+		t.Fatalf("sendInput vim cmdline escape: %v", err)
+	}
+
+	cleared := waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return snapshot.Rows == 17 && snapshot.Cols == 72 &&
+			!strings.Contains(snapshot.Text, ":set nu") &&
+			strings.Contains(snapshot.Text, "alpha")
+	})
+	if strings.Contains(cleared.Text, ":set nu") {
+		t.Fatalf("expected resized command-line prompt to clear, snapshot %q", cleared.Text)
+	}
+
+	if err := c1.sendInput(":q!\r"); err != nil {
+		t.Fatalf("sendInput vim quit: %v", err)
+	}
+	waitForFileContains(t, donePath, "after-vim-cmdline-clear-resize")
+	if err := c1.sendInput("exit\n"); err != nil {
+		t.Fatalf("sendInput exit: %v", err)
+	}
+	waitForDaemonExit(t, td.errCh)
+}
+
 func TestIntegrationQueryScreenTracksVimInsertModeRedraw(t *testing.T) {
 	setTempCacheHome(t)
 	requireCommand(t, "vim")
@@ -913,6 +981,74 @@ func TestIntegrationQueryScreenClearsVimSearchPromptOnEscape(t *testing.T) {
 		t.Fatalf("sendInput vim quit: %v", err)
 	}
 	waitForFileContains(t, donePath, "after-vim-search-clear")
+	if err := c1.sendInput("exit\n"); err != nil {
+		t.Fatalf("sendInput exit: %v", err)
+	}
+	waitForDaemonExit(t, td.errCh)
+}
+
+func TestIntegrationQueryScreenClearsVimSearchPromptAfterLiveResize(t *testing.T) {
+	setTempCacheHome(t)
+	requireCommand(t, "vim")
+
+	td := startTestDaemon(t, uniqueTestSessionName("vim-search-clear-resize-int"), []string{"/bin/sh"}, true)
+
+	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
+	defer c1.close()
+
+	filePath := filepath.Join(t.TempDir(), "vim-search-clear-resize.txt")
+	donePath := filepath.Join(t.TempDir(), "vim-search-clear-resize-done.txt")
+	content := "alpha\nbeta target\ncharlie\n"
+	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	if err := c1.sendInput("vim -Nu NONE -n " + shellQuote(filePath) + "; printf 'after-vim-search-clear-resize\\n' > " + shellQuote(donePath) + "\n"); err != nil {
+		t.Fatalf("sendInput vim: %v", err)
+	}
+
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return strings.Contains(snapshot.Text, "alpha") && strings.Contains(snapshot.Text, "beta target")
+	})
+
+	if err := c1.sendResize(17, 72); err != nil {
+		t.Fatalf("sendResize: %v", err)
+	}
+
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return snapshot.Rows == 17 && snapshot.Cols == 72 &&
+			snapshot.Alternate && strings.Contains(snapshot.Text, "alpha")
+	})
+
+	if err := c1.sendInput("/target"); err != nil {
+		t.Fatalf("sendInput vim search prompt: %v", err)
+	}
+
+	prompt := waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return snapshot.Rows == 17 && snapshot.Cols == 72 &&
+			snapshot.Alternate && strings.Contains(snapshot.Text, "/target")
+	})
+	if prompt.CursorRow < prompt.Rows-1 {
+		t.Fatalf("expected search prompt near bottom row after resize, got cursor row %d of %d", prompt.CursorRow, prompt.Rows)
+	}
+
+	if err := c1.sendInput("\x1b"); err != nil {
+		t.Fatalf("sendInput vim search escape: %v", err)
+	}
+
+	cleared := waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return snapshot.Rows == 17 && snapshot.Cols == 72 &&
+			!strings.Contains(snapshot.Text, "/target") &&
+			strings.Contains(snapshot.Text, "beta target")
+	})
+	if strings.Contains(cleared.Text, "/target") {
+		t.Fatalf("expected resized search prompt to clear, snapshot %q", cleared.Text)
+	}
+
+	if err := c1.sendInput(":q!\r"); err != nil {
+		t.Fatalf("sendInput vim quit: %v", err)
+	}
+	waitForFileContains(t, donePath, "after-vim-search-clear-resize")
 	if err := c1.sendInput("exit\n"); err != nil {
 		t.Fatalf("sendInput exit: %v", err)
 	}

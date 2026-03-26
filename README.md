@@ -152,7 +152,7 @@ Current TUI limitation:
 - full-screen TUIs such as `vim` can be driven through the shared PTY
 - `ptyshare` now maintains a text-only sidecar rendered-screen model for snapshots and review commands
 - the current integration coverage now includes real BusyBox `less`, BusyBox `vi` live edit flow, and `vim -Nu NONE -n` startup, cursor-motion, command-line prompt, insert-mode, and search flows
-- live resize is now covered too: `ptyshare` updates the PTY geometry, persists the new rows/cols, and the integration suite exercises a running `vim` instance across a resize
+- live resize is now covered too: `ptyshare` updates the PTY geometry, persists the new rows/cols, and the integration suite exercises a running `vim` instance across resize, command-line/search prompts, and prompt teardown
 - session children now normalize `TERM` away from `dumb`, so TUIs started through `ptyshare` get a sane interactive terminal baseline even when the launcher environment is non-interactive
 - session children now also start with `LINES` and `COLUMNS` seeded from the initial PTY size, and when `new` / `start` are launched from a real terminal they inherit that terminal's current rows and cols instead of always booting at 24x80
 - `ptyshare` now also intercepts a very small set of terminal probes centrally, currently focused on the safer startup queries observed from `vim` such as device-attribute and color probes
