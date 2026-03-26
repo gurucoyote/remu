@@ -1,0 +1,313 @@
+package session
+
+import (
+	"encoding/json"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/esar/tools/go/ptyshare/internal/protocol"
+)
+
+type testDaemon struct {
+	name  string
+	paths Paths
+	errCh chan error
+}
+
+type attachedTestClient struct {
+	id   string
+	conn net.Conn
+	dec  *json.Decoder
+}
+
+func TestIntegrationControlHandoffAndReturn(t *testing.T) {
+	setTempCacheHome(t)
+
+	td := startTestDaemon(t, uniqueTestSessionName("handoff-int"), []string{"/bin/sh"}, true)
+
+	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
+	defer c1.close()
+	c2 := attachTestClient(t, td.paths, td.name, "c2", false, true)
+	defer c2.close()
+
+	waitForStatus(t, td.paths, td.name, func(state protocol.Status) bool {
+		return state.Running && state.ControllerClientID == "c1" && len(state.Clients) == 2
+	})
+
+	if err := SendAcquire(td.paths, td.name, "c2", true); err != nil {
+		t.Fatalf("SendAcquire: %v", err)
+	}
+	waitForStatus(t, td.paths, td.name, func(state protocol.Status) bool {
+		return state.ControllerClientID == "c2"
+	})
+
+	if err := SendRelease(td.paths, td.name, "c2"); err != nil {
+		t.Fatalf("SendRelease: %v", err)
+	}
+	waitForStatus(t, td.paths, td.name, func(state protocol.Status) bool {
+		return state.ControllerClientID == "c1"
+	})
+
+	if err := c1.sendInput("exit\n"); err != nil {
+		t.Fatalf("sendInput exit: %v", err)
+	}
+	waitForDaemonExit(t, td.errCh)
+}
+
+func TestIntegrationFreshAttachReceivesRecentPromptOutput(t *testing.T) {
+	setTempCacheHome(t)
+
+	command := []string{"/bin/sh", "-c", "printf 'Enter token: '; IFS= read -r token; printf 'got:%s\\n' \"$token\"; sleep 5"}
+	td := startTestDaemon(t, uniqueTestSessionName("attach-backlog-int"), command, true)
+	defer td.stop(t)
+
+	waitForFileContains(t, td.paths.RecordPath, "Enter token: ")
+
+	conn, err := DialControl(td.paths.SocketPath)
+	if err != nil {
+		t.Fatalf("DialControl: %v", err)
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatalf("SetDeadline: %v", err)
+	}
+	if err := SendJSON(conn, protocol.AttachRequest{
+		Type:        protocol.MessageAttachReq,
+		Session:     td.name,
+		ClientID:    "viewer",
+		WantControl: false,
+		Size:        protocol.Size{Rows: 24, Cols: 80},
+	}); err != nil {
+		t.Fatalf("SendJSON attach: %v", err)
+	}
+
+	resp, err := ReadJSON[protocol.AttachResponse](conn)
+	if err != nil {
+		t.Fatalf("ReadJSON attach response: %v", err)
+	}
+	if !resp.OK {
+		t.Fatalf("attach response not ok: %+v", resp)
+	}
+
+	msg, err := ReadJSON[protocol.OutputMessage](conn)
+	if err != nil {
+		t.Fatalf("ReadJSON output message: %v", err)
+	}
+	if !strings.Contains(string(msg.Payload), "Enter token: ") {
+		t.Fatalf("attach backlog %q does not contain prompt", string(msg.Payload))
+	}
+}
+
+func TestIntegrationStoppedSessionCanRestartSameName(t *testing.T) {
+	setTempCacheHome(t)
+
+	name := uniqueTestSessionName("restart-int")
+	td1 := startTestDaemon(t, name, []string{"/bin/sh", "-c", "printf 'first-run\\n'; sleep 0.2"}, true)
+	waitForDaemonExit(t, td1.errCh)
+
+	if running, err := SessionRunning(td1.paths, td1.name); err != nil {
+		t.Fatalf("SessionRunning first run: %v", err)
+	} else if running {
+		t.Fatal("first run still reported running")
+	}
+
+	td2 := startTestDaemon(t, name, []string{"/bin/sh", "-c", "printf 'second-run\\n'; sleep 0.2"}, true)
+	waitForDaemonExit(t, td2.errCh)
+
+	record, err := os.ReadFile(td2.paths.RecordPath)
+	if err != nil {
+		t.Fatalf("ReadFile record: %v", err)
+	}
+	got := string(record)
+	if !strings.Contains(got, "first-run") || !strings.Contains(got, "second-run") {
+		t.Fatalf("record %q missing expected runs", got)
+	}
+}
+
+func setTempCacheHome(t *testing.T) {
+	t.Helper()
+	base, err := os.MkdirTemp("", "psit-")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = os.RemoveAll(base)
+	})
+	cacheHome := filepath.Join(base, "cache")
+	t.Setenv("XDG_CACHE_HOME", cacheHome)
+}
+
+func startTestDaemon(t *testing.T, name string, command []string, noPrompt bool) *testDaemon {
+	t.Helper()
+
+	paths, err := ResolvePaths(name)
+	if err != nil {
+		t.Fatalf("ResolvePaths: %v", err)
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- RunDaemon(Config{
+			Name:     name,
+			Command:  command,
+			NoPrompt: noPrompt,
+		})
+	}()
+
+	if err := WaitForControlSocket(paths.SocketPath, 3*time.Second); err != nil {
+		t.Fatalf("WaitForControlSocket: %v", err)
+	}
+
+	return &testDaemon{
+		name:  name,
+		paths: paths,
+		errCh: errCh,
+	}
+}
+
+func (td *testDaemon) stop(t *testing.T) {
+	t.Helper()
+
+	running, err := SessionRunning(td.paths, td.name)
+	if err == nil && running {
+		meta, err := ReadMetadata(td.paths.MetaPath)
+		if err != nil {
+			t.Fatalf("ReadMetadata: %v", err)
+		}
+		proc, err := os.FindProcess(meta.PID)
+		if err != nil {
+			t.Fatalf("FindProcess: %v", err)
+		}
+		if err := proc.Signal(syscall.SIGTERM); err != nil && err != syscall.ESRCH {
+			t.Fatalf("Signal(SIGTERM): %v", err)
+		}
+	}
+
+	select {
+	case err := <-td.errCh:
+		if err != nil {
+			t.Fatalf("RunDaemon: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for daemon exit")
+	}
+}
+
+func waitForDaemonExit(t *testing.T, errCh <-chan error) {
+	t.Helper()
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Fatalf("RunDaemon: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for daemon exit")
+	}
+}
+
+func attachTestClient(t *testing.T, paths Paths, sessionName, clientID string, wantControl, drain bool) *attachedTestClient {
+	t.Helper()
+
+	conn, err := DialControl(paths.SocketPath)
+	if err != nil {
+		t.Fatalf("DialControl: %v", err)
+	}
+	if err := conn.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatalf("SetDeadline: %v", err)
+	}
+	if err := SendJSON(conn, protocol.AttachRequest{
+		Type:        protocol.MessageAttachReq,
+		Session:     sessionName,
+		ClientID:    clientID,
+		WantControl: wantControl,
+		Force:       false,
+		Size:        protocol.Size{Rows: 24, Cols: 80},
+	}); err != nil {
+		t.Fatalf("SendJSON attach: %v", err)
+	}
+
+	dec := json.NewDecoder(conn)
+	var resp protocol.AttachResponse
+	if err := dec.Decode(&resp); err != nil {
+		t.Fatalf("decode attach response: %v", err)
+	}
+	if !resp.OK {
+		t.Fatalf("attach failed: %+v", resp)
+	}
+	if err := conn.SetDeadline(time.Time{}); err != nil {
+		t.Fatalf("clear deadline: %v", err)
+	}
+
+	client := &attachedTestClient{
+		id:   clientID,
+		conn: conn,
+		dec:  dec,
+	}
+	if drain {
+		go func() {
+			for {
+				var raw json.RawMessage
+				if err := client.dec.Decode(&raw); err != nil {
+					return
+				}
+			}
+		}()
+	}
+	return client
+}
+
+func (c *attachedTestClient) close() {
+	_ = c.conn.Close()
+}
+
+func (c *attachedTestClient) sendInput(payload string) error {
+	return SendJSON(c.conn, protocol.InputMessage{
+		Type:     protocol.MessageInput,
+		ClientID: c.id,
+		Payload:  []byte(payload),
+	})
+}
+
+func waitForStatus(t *testing.T, paths Paths, sessionName string, pred func(protocol.Status) bool) protocol.Status {
+	t.Helper()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		state, err := QueryStatus(paths, sessionName)
+		if err == nil && pred(state) {
+			return state
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for session status for %s", sessionName)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+func waitForFileContains(t *testing.T, path, needle string) {
+	t.Helper()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		data, err := os.ReadFile(path)
+		if err == nil && strings.Contains(string(data), needle) {
+			return
+		}
+		if time.Now().After(deadline) {
+			if err != nil {
+				t.Fatalf("timed out waiting for %q in %s: %v", needle, path, err)
+			}
+			t.Fatalf("timed out waiting for %q in %s", needle, path)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+func uniqueTestSessionName(prefix string) string {
+	return prefix + "-" + strings.ReplaceAll(time.Now().Format("150405.000000000"), ".", "-")
+}
