@@ -3,6 +3,7 @@ package session
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -41,6 +42,8 @@ type runtime struct {
 	state   control.SessionState
 	clients map[string]*clientConn
 }
+
+const attachBacklogBytes int64 = 16 * 1024
 
 func RunDaemon(cfg Config) error {
 	paths, err := ResolvePaths(cfg.Name)
@@ -303,6 +306,15 @@ func (rt *runtime) handleAttachConn(conn net.Conn, dec *json.Decoder, req protoc
 	}); err != nil {
 		rt.detachClient(req.ClientID)
 		return err
+	}
+	if backlog, err := readTail(rt.paths.RecordPath, attachBacklogBytes); err == nil && len(backlog) > 0 {
+		if err := cc.enc.Encode(protocol.OutputMessage{
+			Type:    protocol.MessageOutput,
+			Payload: backlog,
+		}); err != nil {
+			rt.detachClient(req.ClientID)
+			return err
+		}
 	}
 
 	for {
@@ -634,6 +646,39 @@ func sessionError(conn net.Conn, msg string) error {
 		Type:    protocol.MessageError,
 		Message: msg,
 	})
+}
+
+func readTail(path string, maxBytes int64) ([]byte, error) {
+	if maxBytes <= 0 {
+		return nil, nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	size := info.Size()
+	if size == 0 {
+		return nil, nil
+	}
+
+	start := int64(0)
+	if size > maxBytes {
+		start = size - maxBytes
+	}
+	if _, err := f.Seek(start, io.SeekStart); err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return nil, err
+	}
+	return data, nil
 }
 
 func SpawnDaemon(binary string, cfg Config) error {

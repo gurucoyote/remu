@@ -115,6 +115,36 @@ func TestPrepareCommandSkipsInjectionWhenNoPrompt(t *testing.T) {
 	}
 }
 
+func TestReadTailReturnsLastBytes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stream.rec")
+	if err := os.WriteFile(path, []byte("0123456789"), 0o600); err != nil {
+		t.Fatalf("write record: %v", err)
+	}
+
+	got, err := readTail(path, 4)
+	if err != nil {
+		t.Fatalf("readTail: %v", err)
+	}
+	if string(got) != "6789" {
+		t.Fatalf("readTail = %q, want %q", string(got), "6789")
+	}
+}
+
+func TestReadTailReturnsWholeFileWhenShorterThanLimit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stream.rec")
+	if err := os.WriteFile(path, []byte("hello"), 0o600); err != nil {
+		t.Fatalf("write record: %v", err)
+	}
+
+	got, err := readTail(path, 64)
+	if err != nil {
+		t.Fatalf("readTail: %v", err)
+	}
+	if string(got) != "hello" {
+		t.Fatalf("readTail = %q, want %q", string(got), "hello")
+	}
+}
+
 func containsAll(haystack string, needles ...string) bool {
 	for _, needle := range needles {
 		if !strings.Contains(haystack, needle) {
