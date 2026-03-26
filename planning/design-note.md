@@ -151,6 +151,7 @@ Responsibilities:
 - track cursor position
 - handle wrapping and scrolling
 - support alternate screen
+- eventually answer basic terminal queries for the PTY child when TUIs probe for cursor position, device attributes, or colors
 - retain enough history or snapshots for review
 - optionally track attributes when needed for later accessibility work
 

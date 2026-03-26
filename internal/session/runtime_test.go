@@ -116,6 +116,27 @@ func TestPrepareCommandSkipsInjectionWhenNoPrompt(t *testing.T) {
 	}
 }
 
+func TestBuildChildEnvNormalizesDumbTerm(t *testing.T) {
+	t.Setenv("TERM", "dumb")
+
+	env := buildChildEnv("codex")
+	if !containsEnv(env, "TERM="+defaultTerm) {
+		t.Fatalf("expected TERM=%s in child env, got %#v", defaultTerm, env)
+	}
+	if !containsEnv(env, "PTYSHARE_SESSION=codex") {
+		t.Fatalf("expected PTYSHARE_SESSION in child env, got %#v", env)
+	}
+}
+
+func TestBuildChildEnvPreservesUsableTerm(t *testing.T) {
+	t.Setenv("TERM", "screen-256color")
+
+	env := buildChildEnv("codex")
+	if !containsEnv(env, "TERM=screen-256color") {
+		t.Fatalf("expected TERM to be preserved, got %#v", env)
+	}
+}
+
 func TestReadTailReturnsLastBytes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "stream.rec")
 	if err := os.WriteFile(path, []byte("0123456789"), 0o600); err != nil {
@@ -175,4 +196,13 @@ func containsAll(haystack string, needles ...string) bool {
 		}
 	}
 	return true
+}
+
+func containsEnv(env []string, needle string) bool {
+	for _, entry := range env {
+		if entry == needle {
+			return true
+		}
+	}
+	return false
 }

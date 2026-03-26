@@ -279,7 +279,8 @@ func TestIntegrationQueryScreenTracksVimStartupAndQuit(t *testing.T) {
 	}
 
 	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
-		return strings.Contains(snapshot.Text, "vim screen probe") || strings.Contains(snapshot.Text, filepath.Base(filePath))
+		return snapshot.Alternate &&
+			(strings.Contains(snapshot.Text, "vim screen probe") || strings.Contains(snapshot.Text, filepath.Base(filePath)))
 	})
 
 	if err := c1.sendInput(":q!\r"); err != nil {
@@ -369,7 +370,7 @@ func TestIntegrationQueryScreenTracksVimCommandLinePrompt(t *testing.T) {
 	}
 
 	prompt := waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
-		return strings.Contains(snapshot.Text, ":set nu")
+		return snapshot.Alternate && strings.Contains(snapshot.Text, ":set nu")
 	})
 	if prompt.CursorRow < prompt.Rows-1 {
 		t.Fatalf("expected command prompt near bottom row, got cursor row %d of %d", prompt.CursorRow, prompt.Rows)
@@ -382,6 +383,59 @@ func TestIntegrationQueryScreenTracksVimCommandLinePrompt(t *testing.T) {
 		t.Fatalf("sendInput vim quit: %v", err)
 	}
 	waitForFileContains(t, donePath, "after-vim-cmdline")
+	if err := c1.sendInput("exit\n"); err != nil {
+		t.Fatalf("sendInput exit: %v", err)
+	}
+	waitForDaemonExit(t, td.errCh)
+}
+
+func TestIntegrationQueryScreenClearsVimCommandLinePromptOnEscape(t *testing.T) {
+	setTempCacheHome(t)
+	requireCommand(t, "vim")
+
+	td := startTestDaemon(t, uniqueTestSessionName("vim-cmdline-clear-int"), []string{"/bin/sh"}, true)
+
+	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
+	defer c1.close()
+
+	filePath := filepath.Join(t.TempDir(), "vim-cmdline-clear.txt")
+	donePath := filepath.Join(t.TempDir(), "vim-cmdline-clear-done.txt")
+	content := "alpha\nbeta\n"
+	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	if err := c1.sendInput("vim -Nu NONE -n " + shellQuote(filePath) + "; printf 'after-vim-cmdline-clear\\n' > " + shellQuote(donePath) + "\n"); err != nil {
+		t.Fatalf("sendInput vim: %v", err)
+	}
+
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return strings.Contains(snapshot.Text, "alpha") && strings.Contains(snapshot.Text, "beta")
+	})
+
+	if err := c1.sendInput(":set nu"); err != nil {
+		t.Fatalf("sendInput vim cmdline: %v", err)
+	}
+
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return strings.Contains(snapshot.Text, ":set nu")
+	})
+
+	if err := c1.sendInput("\x1b"); err != nil {
+		t.Fatalf("sendInput vim cmdline escape: %v", err)
+	}
+
+	cleared := waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return !strings.Contains(snapshot.Text, ":set nu")
+	})
+	if strings.Contains(cleared.Text, ":set nu") {
+		t.Fatalf("expected command-line prompt to clear, snapshot %q", cleared.Text)
+	}
+
+	if err := c1.sendInput(":q!\r"); err != nil {
+		t.Fatalf("sendInput vim quit: %v", err)
+	}
+	waitForFileContains(t, donePath, "after-vim-cmdline-clear")
 	if err := c1.sendInput("exit\n"); err != nil {
 		t.Fatalf("sendInput exit: %v", err)
 	}
@@ -473,7 +527,7 @@ func TestIntegrationQueryScreenTracksVimSearchPromptAndJump(t *testing.T) {
 	}
 
 	promptSnapshot := waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
-		return strings.Contains(snapshot.Text, "/target")
+		return snapshot.Alternate && strings.Contains(snapshot.Text, "/target")
 	})
 	if promptSnapshot.CursorRow < promptSnapshot.Rows-1 {
 		t.Fatalf("expected search prompt near bottom row, got cursor row %d of %d", promptSnapshot.CursorRow, promptSnapshot.Rows)
@@ -497,6 +551,59 @@ func TestIntegrationQueryScreenTracksVimSearchPromptAndJump(t *testing.T) {
 		t.Fatalf("sendInput vim quit: %v", err)
 	}
 	waitForFileContains(t, donePath, "after-vim-search")
+	if err := c1.sendInput("exit\n"); err != nil {
+		t.Fatalf("sendInput exit: %v", err)
+	}
+	waitForDaemonExit(t, td.errCh)
+}
+
+func TestIntegrationQueryScreenClearsVimSearchPromptOnEscape(t *testing.T) {
+	setTempCacheHome(t)
+	requireCommand(t, "vim")
+
+	td := startTestDaemon(t, uniqueTestSessionName("vim-search-clear-int"), []string{"/bin/sh"}, true)
+
+	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
+	defer c1.close()
+
+	filePath := filepath.Join(t.TempDir(), "vim-search-clear.txt")
+	donePath := filepath.Join(t.TempDir(), "vim-search-clear-done.txt")
+	content := "alpha\nbeta target\ncharlie\n"
+	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	if err := c1.sendInput("vim -Nu NONE -n " + shellQuote(filePath) + "; printf 'after-vim-search-clear\\n' > " + shellQuote(donePath) + "\n"); err != nil {
+		t.Fatalf("sendInput vim: %v", err)
+	}
+
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return strings.Contains(snapshot.Text, "alpha") && strings.Contains(snapshot.Text, "beta target")
+	})
+
+	if err := c1.sendInput("/target"); err != nil {
+		t.Fatalf("sendInput vim search prompt: %v", err)
+	}
+
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return strings.Contains(snapshot.Text, "/target")
+	})
+
+	if err := c1.sendInput("\x1b"); err != nil {
+		t.Fatalf("sendInput vim search escape: %v", err)
+	}
+
+	cleared := waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return !strings.Contains(snapshot.Text, "/target")
+	})
+	if strings.Contains(cleared.Text, "/target") {
+		t.Fatalf("expected search prompt to clear, snapshot %q", cleared.Text)
+	}
+
+	if err := c1.sendInput(":q!\r"); err != nil {
+		t.Fatalf("sendInput vim quit: %v", err)
+	}
+	waitForFileContains(t, donePath, "after-vim-search-clear")
 	if err := c1.sendInput("exit\n"); err != nil {
 		t.Fatalf("sendInput exit: %v", err)
 	}

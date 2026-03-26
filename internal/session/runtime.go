@@ -53,6 +53,7 @@ type runtime struct {
 const attachBacklogBytes int64 = 16 * 1024
 const clientSendQueueSize = 64
 const recordQueueSize = 64
+const defaultTerm = "xterm-256color"
 
 func RunDaemon(cfg Config) error {
 	paths, err := ResolvePaths(cfg.Name)
@@ -103,8 +104,7 @@ func (rt *runtime) startCommand() error {
 	}
 
 	cmd := exec.Command(command[0], command[1:]...)
-	cmd.Env = append(os.Environ(), "PTYSHARE_SESSION="+rt.config.Name)
-	cmd.Env = append(cmd.Env, extraEnv...)
+	cmd.Env = buildChildEnv(rt.config.Name, extraEnv...)
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
 		return fmt.Errorf("start pty command: %w", err)
@@ -156,6 +156,35 @@ func (rt *runtime) prepareCommand(command []string) ([]string, []string, error) 
 	default:
 		return command, nil, nil
 	}
+}
+
+func buildChildEnv(sessionName string, extraEnv ...string) []string {
+	env := append([]string(nil), os.Environ()...)
+	term := os.Getenv("TERM")
+	if term == "" || term == "dumb" {
+		env = upsertEnv(env, "TERM", defaultTerm)
+	}
+	env = upsertEnv(env, "PTYSHARE_SESSION", sessionName)
+	for _, kv := range extraEnv {
+		key, value, ok := strings.Cut(kv, "=")
+		if !ok {
+			env = append(env, kv)
+			continue
+		}
+		env = upsertEnv(env, key, value)
+	}
+	return env
+}
+
+func upsertEnv(env []string, key, value string) []string {
+	prefix := key + "="
+	for i, entry := range env {
+		if strings.HasPrefix(entry, prefix) {
+			env[i] = prefix + value
+			return env
+		}
+	}
+	return append(env, prefix+value)
 }
 
 func (rt *runtime) writeInjectedBashRC() (string, error) {

@@ -151,8 +151,8 @@ Current TUI limitation:
 - shared shell control and handoff work
 - full-screen TUIs such as `vim` can be driven through the shared PTY
 - `ptyshare` now maintains a text-only sidecar rendered-screen model for snapshots and review commands
-- the current integration coverage now includes real BusyBox `less`, BusyBox `vi` live edit flow, and `vim -Nu NONE -n` startup, cursor-motion, and command-line prompt flows
+- the current integration coverage now includes real BusyBox `less`, BusyBox `vi` live edit flow, and `vim -Nu NONE -n` startup, cursor-motion, command-line prompt, insert-mode, and search flows
+- session children now normalize `TERM` away from `dumb`, so TUIs started through `ptyshare` get a sane interactive terminal baseline even when the launcher environment is non-interactive
 - passive viewer rendering is still rough because that model is not yet a full terminal review engine and is still being hardened for real TUIs
 - `screen` and `screen --watch` are the first practical consumers of that sidecar model
-- one current known gap is that some `vim` command-line teardown cases can still leave stale bottom-line text in the snapshot even when cursor state has already advanced correctly
-- this is the next major technical boundary, but it is not part of the current milestone
+- the next major technical boundary is terminal query/response behavior for TUIs that probe the terminal more deeply; `ptyshare` still models output far more than it emulates a full terminal
