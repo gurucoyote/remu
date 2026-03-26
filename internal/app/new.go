@@ -24,6 +24,7 @@ func newNewCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			sessionName := args[0]
 			command := args[1:]
+			rows, cols := startupSize(0, 0)
 			paths, err := session.ResolvePaths(sessionName)
 			if err != nil {
 				return err
@@ -39,6 +40,8 @@ func newNewCmd() *cobra.Command {
 				Name:     sessionName,
 				Command:  command,
 				NoPrompt: noPrompt,
+				Rows:     rows,
+				Cols:     cols,
 			}); err != nil {
 				return err
 			}

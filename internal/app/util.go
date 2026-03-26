@@ -134,3 +134,11 @@ func expandSessionPattern(pattern string) ([]string, error) {
 	}
 	return matches, nil
 }
+
+func startupSize(fallbackRows, fallbackCols int) (int, int) {
+	size, err := session.CurrentTerminalSize()
+	if err == nil && size.Rows > 0 && size.Cols > 0 {
+		return size.Rows, size.Cols
+	}
+	return fallbackRows, fallbackCols
+}

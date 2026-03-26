@@ -305,11 +305,7 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 }
 
 func terminalSize() (protocol.Size, error) {
-	width, height, err := term.GetSize(int(os.Stdout.Fd()))
-	if err != nil {
-		return protocol.Size{}, err
-	}
-	return protocol.Size{Rows: height, Cols: width}, nil
+	return CurrentTerminalSize()
 }
 
 func roleForClient(state protocol.Status, clientID string) protocol.Role {

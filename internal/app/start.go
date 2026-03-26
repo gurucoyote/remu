@@ -18,6 +18,7 @@ func newStartCmd() *cobra.Command {
 		Short: "Create a detached session",
 		Args:  requireSessionArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			rows, cols := startupSize(0, 0)
 			paths, err := session.ResolvePaths(args[0])
 			if err != nil {
 				return err
@@ -34,6 +35,8 @@ func newStartCmd() *cobra.Command {
 				Name:     args[0],
 				Command:  args[1:],
 				NoPrompt: noPrompt,
+				Rows:     rows,
+				Cols:     cols,
 			}); err != nil {
 				return err
 			}

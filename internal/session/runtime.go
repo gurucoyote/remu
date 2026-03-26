@@ -24,6 +24,8 @@ type Config struct {
 	Name     string
 	Command  []string
 	NoPrompt bool
+	Rows     int
+	Cols     int
 }
 
 type clientConn struct {
@@ -65,6 +67,8 @@ func RunDaemon(cfg Config) error {
 		return err
 	}
 
+	rows, cols := normalizeStartupSize(cfg.Rows, cfg.Cols)
+
 	rt := &runtime{
 		paths:      paths,
 		config:     cfg,
@@ -72,7 +76,7 @@ func RunDaemon(cfg Config) error {
 		clients:    map[string]*clientConn{},
 		recordCh:   make(chan []byte, recordQueueSize),
 		recordDone: make(chan struct{}),
-		term:       termstate.New(termstate.DefaultRows, termstate.DefaultCols),
+		term:       termstate.New(rows, cols),
 	}
 
 	if err := rt.ensureSocketAvailable(); err != nil {
@@ -106,9 +110,14 @@ func (rt *runtime) startCommand() error {
 		return err
 	}
 
+	rows, cols := normalizeStartupSize(rt.config.Rows, rt.config.Cols)
+
 	cmd := exec.Command(command[0], command[1:]...)
-	cmd.Env = buildChildEnv(rt.config.Name, termstate.DefaultRows, termstate.DefaultCols, extraEnv...)
-	ptmx, err := pty.Start(cmd)
+	cmd.Env = buildChildEnv(rt.config.Name, rows, cols, extraEnv...)
+	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{
+		Rows: uint16(rows),
+		Cols: uint16(cols),
+	})
 	if err != nil {
 		return fmt.Errorf("start pty command: %w", err)
 	}
@@ -121,8 +130,8 @@ func (rt *runtime) startCommand() error {
 	rt.state.PID = cmd.Process.Pid
 	rt.state.RecordPath = rt.paths.RecordPath
 	rt.state.StartedAt = time.Now()
-	rt.state.Rows = termstate.DefaultRows
-	rt.state.Cols = termstate.DefaultCols
+	rt.state.Rows = rows
+	rt.state.Cols = cols
 
 	if err := rt.writeMetadata(); err != nil {
 		return err
@@ -181,6 +190,16 @@ func buildChildEnv(sessionName string, rows, cols int, extraEnv ...string) []str
 		env = upsertEnv(env, key, value)
 	}
 	return env
+}
+
+func normalizeStartupSize(rows, cols int) (int, int) {
+	if rows <= 0 {
+		rows = termstate.DefaultRows
+	}
+	if cols <= 0 {
+		cols = termstate.DefaultCols
+	}
+	return rows, cols
 }
 
 func upsertEnv(env []string, key, value string) []string {
@@ -895,6 +914,12 @@ func SpawnDaemon(binary string, cfg Config) error {
 	args := []string{"daemon", cfg.Name}
 	if cfg.NoPrompt {
 		args = append(args, "--no-prompt")
+	}
+	if cfg.Rows > 0 {
+		args = append(args, "--rows", fmt.Sprintf("%d", cfg.Rows))
+	}
+	if cfg.Cols > 0 {
+		args = append(args, "--cols", fmt.Sprintf("%d", cfg.Cols))
 	}
 	if len(cfg.Command) > 0 {
 		args = append(args, "--")

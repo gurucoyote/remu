@@ -226,6 +226,29 @@ func TestIntegrationQueryScreenShowsCurrentPrompt(t *testing.T) {
 	}
 }
 
+func TestIntegrationStartupSizeSeedsPTYAndScreen(t *testing.T) {
+	setTempCacheHome(t)
+
+	sizePath := filepath.Join(t.TempDir(), "stty-size.txt")
+	td := startSizedTestDaemon(t, uniqueTestSessionName("startup-size-int"), []string{"/bin/sh", "-c", "stty size > " + shellQuote(sizePath) + "; sleep 5"}, true, 37, 111)
+	defer td.stop(t)
+
+	waitForFileContains(t, sizePath, "37 111")
+	snapshot := waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return snapshot.Rows == 37 && snapshot.Cols == 111
+	})
+	if snapshot.Rows != 37 || snapshot.Cols != 111 {
+		t.Fatalf("snapshot size = %dx%d, want 37x111", snapshot.Rows, snapshot.Cols)
+	}
+	meta, err := ReadMetadata(td.paths.MetaPath)
+	if err != nil {
+		t.Fatalf("ReadMetadata: %v", err)
+	}
+	if meta.Rows != 37 || meta.Cols != 111 {
+		t.Fatalf("metadata size = %dx%d, want 37x111", meta.Rows, meta.Cols)
+	}
+}
+
 func TestIntegrationTerminalQueriesDoNotLeakToClients(t *testing.T) {
 	setTempCacheHome(t)
 
@@ -839,6 +862,10 @@ func setTempCacheHome(t *testing.T) {
 }
 
 func startTestDaemon(t *testing.T, name string, command []string, noPrompt bool) *testDaemon {
+	return startSizedTestDaemon(t, name, command, noPrompt, 0, 0)
+}
+
+func startSizedTestDaemon(t *testing.T, name string, command []string, noPrompt bool, rows, cols int) *testDaemon {
 	t.Helper()
 
 	paths, err := ResolvePaths(name)
@@ -852,6 +879,8 @@ func startTestDaemon(t *testing.T, name string, command []string, noPrompt bool)
 			Name:     name,
 			Command:  command,
 			NoPrompt: noPrompt,
+			Rows:     rows,
+			Cols:     cols,
 		})
 	}()
 

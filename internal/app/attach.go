@@ -52,10 +52,13 @@ func newAttachCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			rows, cols := startupSize(meta.Rows, meta.Cols)
 			if err := session.SpawnDaemon(binary, session.Config{
 				Name:     sessionName,
 				Command:  meta.Command,
 				NoPrompt: meta.NoPrompt,
+				Rows:     rows,
+				Cols:     cols,
 			}); err != nil {
 				return err
 			}
