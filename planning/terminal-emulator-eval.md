@@ -178,3 +178,20 @@ The immediate goal is much smaller:
 - replace the fragile emulator seam with a more defensible one
 - preserve the current `ptyshare` user-facing behavior
 - make later review/screen-reader work safer to build on
+
+## Spike outcome
+
+The first adapter spike used `go-headless-term` behind the existing `termstate`
+API.
+
+Outcome:
+
+- `govte` was removed from the `termstate` core
+- `unsafe` / reflection access in `internal/termstate/model.go` was deleted
+- the existing `ptyshare` unit and integration suite stayed green
+
+At this point the evaluation is no longer hypothetical:
+
+- `go-headless-term` is the current emulator seam
+- `query.go` still exists, but the most fragile part of the previous design has been removed
+- the next emulator-level decision is whether to migrate more reply behavior into the emulator path or to only revisit that if tests reveal further gaps
