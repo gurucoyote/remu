@@ -292,6 +292,49 @@ func TestIntegrationQueryScreenTracksVimStartupAndQuit(t *testing.T) {
 	waitForDaemonExit(t, td.errCh)
 }
 
+func TestIntegrationQueryScreenTracksBusyboxViEditFlow(t *testing.T) {
+	setTempCacheHome(t)
+	requireCommand(t, "vi")
+
+	td := startTestDaemon(t, uniqueTestSessionName("vi-edit-int"), []string{"/bin/sh"}, true)
+	defer td.stop(t)
+
+	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
+	defer c1.close()
+
+	filePath := filepath.Join(t.TempDir(), "vi-edit.txt")
+	initial := "alpha\nbeta\n"
+	if err := os.WriteFile(filePath, []byte(initial), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	if err := c1.sendInput("vi " + shellQuote(filePath) + "\n"); err != nil {
+		t.Fatalf("sendInput vi: %v", err)
+	}
+
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return strings.Contains(snapshot.Text, "alpha") && strings.Contains(snapshot.Text, "beta")
+	})
+
+	if err := c1.sendInput("Goadded from ptyshare"); err != nil {
+		t.Fatalf("sendInput vi insert: %v", err)
+	}
+
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return strings.Contains(snapshot.Text, "added from ptyshare")
+	})
+
+	if err := c1.sendInput("\x1b"); err != nil {
+		t.Fatalf("sendInput vi escape: %v", err)
+	}
+	snapshot := waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return strings.Contains(snapshot.Text, "added from ptyshare")
+	})
+	if snapshot.CursorRow < 2 {
+		t.Fatalf("unexpected cursor row after vi edit: %d", snapshot.CursorRow)
+	}
+}
+
 func setTempCacheHome(t *testing.T) {
 	t.Helper()
 	base, err := os.MkdirTemp("", "psit-")
@@ -336,27 +379,40 @@ func startTestDaemon(t *testing.T, name string, command []string, noPrompt bool)
 func (td *testDaemon) stop(t *testing.T) {
 	t.Helper()
 
-	running, err := SessionRunning(td.paths, td.name)
-	if err == nil && running {
-		meta, err := ReadMetadata(td.paths.MetaPath)
-		if err != nil {
-			t.Fatalf("ReadMetadata: %v", err)
+	meta, _ := ReadMetadata(td.paths.MetaPath)
+	signalIfRunning := func(sig syscall.Signal) {
+		running, err := SessionRunning(td.paths, td.name)
+		if err != nil || !running || meta.PID == 0 {
+			return
 		}
 		proc, err := os.FindProcess(meta.PID)
 		if err != nil {
 			t.Fatalf("FindProcess: %v", err)
 		}
-		if err := proc.Signal(syscall.SIGTERM); err != nil && err != syscall.ESRCH {
-			t.Fatalf("Signal(SIGTERM): %v", err)
+		if err := proc.Signal(sig); err != nil && err != syscall.ESRCH {
+			t.Fatalf("Signal(%s): %v", sig.String(), err)
 		}
 	}
+
+	signalIfRunning(syscall.SIGTERM)
 
 	select {
 	case err := <-td.errCh:
 		if err != nil {
 			t.Fatalf("RunDaemon: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+		return
+	case <-time.After(2 * time.Second):
+	}
+
+	signalIfRunning(syscall.SIGKILL)
+
+	select {
+	case err := <-td.errCh:
+		if err != nil {
+			t.Fatalf("RunDaemon: %v", err)
+		}
+	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for daemon exit")
 	}
 }
