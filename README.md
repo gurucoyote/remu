@@ -34,6 +34,7 @@ Current CLI workflow:
 /root/esar/tools/go/bin/ptyshare release shared
 /root/esar/tools/go/bin/ptyshare current
 /root/esar/tools/go/bin/ptyshare screen shared
+/root/esar/tools/go/bin/ptyshare screen --watch shared
 /root/esar/tools/go/bin/ptyshare screen-line shared
 /root/esar/tools/go/bin/ptyshare screen-word shared
 /root/esar/tools/go/bin/ptyshare screen-search prompt shared
@@ -103,6 +104,7 @@ Example setup:
 # inspect or replay later
 /root/esar/tools/go/bin/ptyshare status shared
 /root/esar/tools/go/bin/ptyshare screen shared
+/root/esar/tools/go/bin/ptyshare screen --watch shared
 /root/esar/tools/go/bin/ptyshare screen-line shared
 /root/esar/tools/go/bin/ptyshare screen-word shared
 /root/esar/tools/go/bin/ptyshare screen-search token shared
@@ -137,6 +139,7 @@ Stopped-session behavior:
 
 - `attach <session>` replays prior recorded output if the session is stopped, then starts a fresh live session under the same name and attaches to it
 - `screen <session>` shows the current rendered text snapshot for a running session, or reconstructs one from the recorded stream for a stopped session
+- `screen --watch <session>` polls and redraws the current rendered snapshot until the session stops or you interrupt it
 - `screen-line <session>` shows one visible line, defaulting to the cursor line
 - `screen-word <session>` shows the word around the cursor on the visible screen
 - `screen-search <query> <session>` searches the visible screen text and returns the first match with line and column
@@ -147,6 +150,7 @@ Current TUI limitation:
 
 - shared shell control and handoff work
 - full-screen TUIs such as `vim` can be driven through the shared PTY
-- passive viewer rendering is still rough because `ptyshare` does not yet maintain a sidecar rendered-screen model
-- `screen` is the first step toward that sidecar model: it tracks a current text snapshot, cursor position, and best-effort alternate-screen state
+- `ptyshare` now maintains a text-only sidecar rendered-screen model for snapshots and review commands
+- passive viewer rendering is still rough because that model is not yet a full terminal review engine and is still being hardened for real TUIs
+- `screen` and `screen --watch` are the first practical consumers of that sidecar model
 - this is the next major technical boundary, but it is not part of the current milestone

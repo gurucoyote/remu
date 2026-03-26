@@ -33,3 +33,49 @@ func TestModelTracksAlternateScreenMarkers(t *testing.T) {
 		t.Fatal("expected alternate screen to be disabled")
 	}
 }
+
+func TestModelSwitchesBuffersForAlternateScreen(t *testing.T) {
+	model := New(24, 80)
+	model.Feed([]byte("main prompt\n"))
+
+	model.Feed([]byte("\x1b[?1049h\x1b[2J\x1b[Halt view"))
+	alt := model.Snapshot()
+	if !alt.Alternate {
+		t.Fatal("expected alternate screen to be active")
+	}
+	if !strings.Contains(alt.Text, "alt view") {
+		t.Fatalf("alternate snapshot %q missing alt content", alt.Text)
+	}
+	if strings.Contains(alt.Text, "main prompt") {
+		t.Fatalf("alternate snapshot %q leaked primary buffer content", alt.Text)
+	}
+
+	model.Feed([]byte("\x1b[?1049l"))
+	primary := model.Snapshot()
+	if primary.Alternate {
+		t.Fatal("expected alternate screen to be inactive")
+	}
+	if !strings.Contains(primary.Text, "main prompt") {
+		t.Fatalf("primary snapshot %q missing restored primary content", primary.Text)
+	}
+	if strings.Contains(primary.Text, "alt view") {
+		t.Fatalf("primary snapshot %q leaked alternate buffer content", primary.Text)
+	}
+}
+
+func TestModelTracksCursorRedrawOperations(t *testing.T) {
+	model := New(24, 80)
+	model.Feed([]byte("first line\nsecond line"))
+	model.Feed([]byte("\x1b[2;1H\x1b[2Kprompt> "))
+
+	snapshot := model.Snapshot()
+	if strings.Contains(snapshot.Text, "second line") {
+		t.Fatalf("snapshot %q kept cleared line content", snapshot.Text)
+	}
+	if !strings.Contains(snapshot.Text, "prompt>") {
+		t.Fatalf("snapshot %q missing rewritten line content", snapshot.Text)
+	}
+	if snapshot.CursorRow != 2 {
+		t.Fatalf("unexpected cursor row after redraw: %d", snapshot.CursorRow)
+	}
+}

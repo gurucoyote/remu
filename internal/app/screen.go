@@ -3,6 +3,9 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"os/signal"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -13,6 +16,8 @@ import (
 
 func newScreenCmd() *cobra.Command {
 	var asJSON bool
+	var watch bool
+	var watchInterval time.Duration
 
 	cmd := &cobra.Command{
 		Use:   "screen [session]",
@@ -26,6 +31,10 @@ func newScreenCmd() *cobra.Command {
 			paths, err := session.ResolvePaths(sessionName)
 			if err != nil {
 				return err
+			}
+
+			if watch {
+				return watchScreen(cmd, paths, sessionName, asJSON, watchInterval)
 			}
 
 			snapshot, err := loadScreenSnapshot(paths, sessionName)
@@ -42,6 +51,8 @@ func newScreenCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the snapshot as JSON")
+	cmd.Flags().BoolVar(&watch, "watch", false, "watch the screen snapshot for changes")
+	cmd.Flags().DurationVar(&watchInterval, "watch-interval", 250*time.Millisecond, "poll interval for --watch")
 	return cmd
 }
 
@@ -67,4 +78,71 @@ func loadScreenSnapshot(paths session.Paths, sessionName string) (protocol.Scree
 		Text:      snapshot.Text,
 		UpdatedAt: snapshot.UpdatedAt,
 	}, nil
+}
+
+func watchScreen(cmd *cobra.Command, paths session.Paths, sessionName string, asJSON bool, interval time.Duration) error {
+	if interval <= 0 {
+		interval = 250 * time.Millisecond
+	}
+
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
+	defer stop()
+
+	var last protocol.ScreenSnapshot
+	var haveLast bool
+
+	render := func(snapshot protocol.ScreenSnapshot) error {
+		if asJSON {
+			data, err := json.MarshalIndent(snapshot, "", "  ")
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\n", data)
+			return err
+		}
+		_, err := cmd.OutOrStdout().Write(termstate.RenderForTerminal(termstate.Snapshot{
+			Rows:      snapshot.Rows,
+			Cols:      snapshot.Cols,
+			CursorRow: snapshot.CursorRow,
+			CursorCol: snapshot.CursorCol,
+			Alternate: snapshot.Alternate,
+			Text:      snapshot.Text,
+			UpdatedAt: snapshot.UpdatedAt,
+		}))
+		return err
+	}
+
+	for {
+		snapshot, err := loadScreenSnapshot(paths, sessionName)
+		if err != nil {
+			return err
+		}
+		if !haveLast || !sameSnapshot(last, snapshot) {
+			if err := render(snapshot); err != nil {
+				return err
+			}
+			last = snapshot
+			haveLast = true
+		}
+
+		state, err := session.QueryStatus(paths, sessionName)
+		if err != nil || !state.Running {
+			return nil
+		}
+
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(interval):
+		}
+	}
+}
+
+func sameSnapshot(a, b protocol.ScreenSnapshot) bool {
+	return a.Rows == b.Rows &&
+		a.Cols == b.Cols &&
+		a.CursorRow == b.CursorRow &&
+		a.CursorCol == b.CursorCol &&
+		a.Alternate == b.Alternate &&
+		a.Text == b.Text
 }

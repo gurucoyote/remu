@@ -182,6 +182,46 @@ func TestIntegrationQueryScreenShowsCurrentPrompt(t *testing.T) {
 	}
 }
 
+func TestIntegrationQueryScreenTracksAlternateScreen(t *testing.T) {
+	setTempCacheHome(t)
+
+	command := []string{"/bin/sh", "-c", "printf 'main screen\\n'; sleep 0.2; printf '\\033[?1049h\\033[2J\\033[Halt view'; sleep 5"}
+	td := startTestDaemon(t, uniqueTestSessionName("alt-screen-int"), command, true)
+	defer td.stop(t)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		snapshot, err := QueryScreen(td.paths, td.name)
+		if err == nil && snapshot.Alternate && strings.Contains(snapshot.Text, "alt view") && !strings.Contains(snapshot.Text, "main screen") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for alternate-screen snapshot")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+func TestIntegrationQueryScreenRestoresPrimaryAfterAlternateExit(t *testing.T) {
+	setTempCacheHome(t)
+
+	command := []string{"/bin/sh", "-c", "printf 'main screen\\n'; sleep 0.2; printf '\\033[?1049h\\033[2J\\033[Halt view'; sleep 0.2; printf '\\033[?1049l'; sleep 5"}
+	td := startTestDaemon(t, uniqueTestSessionName("alt-restore-int"), command, true)
+	defer td.stop(t)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		snapshot, err := QueryScreen(td.paths, td.name)
+		if err == nil && !snapshot.Alternate && strings.Contains(snapshot.Text, "main screen") && !strings.Contains(snapshot.Text, "alt view") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for primary screen restore")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
 func setTempCacheHome(t *testing.T) {
 	t.Helper()
 	base, err := os.MkdirTemp("", "psit-")
