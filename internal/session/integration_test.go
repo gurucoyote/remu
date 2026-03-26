@@ -133,6 +133,46 @@ func TestIntegrationStoppedSessionCanRestartSameName(t *testing.T) {
 	}
 }
 
+func TestIntegrationSecondLiveDaemonDoesNotClobberSession(t *testing.T) {
+	setTempCacheHome(t)
+
+	name := uniqueTestSessionName("duplicate-live-int")
+	td := startTestDaemon(t, name, []string{"/bin/sh"}, true)
+	defer td.stop(t)
+
+	secondErrCh := make(chan error, 1)
+	go func() {
+		secondErrCh <- RunDaemon(Config{
+			Name:     name,
+			Command:  []string{"/bin/sh"},
+			NoPrompt: true,
+		})
+	}()
+
+	select {
+	case err := <-secondErrCh:
+		if err == nil {
+			t.Fatal("second RunDaemon succeeded, want running-session error")
+		}
+		if !strings.Contains(err.Error(), "already exists and is running") {
+			t.Fatalf("second RunDaemon error = %v, want running-session error", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for second RunDaemon to fail")
+	}
+
+	state, err := QueryStatus(td.paths, td.name)
+	if err != nil {
+		t.Fatalf("QueryStatus after second RunDaemon: %v", err)
+	}
+	if !state.Running {
+		t.Fatal("original session no longer running after second RunDaemon")
+	}
+	if err := WaitForControlSocket(td.paths.SocketPath, time.Second); err != nil {
+		t.Fatalf("control socket no longer reachable after second RunDaemon: %v", err)
+	}
+}
+
 func TestIntegrationNonReadingViewerDoesNotStallController(t *testing.T) {
 	setTempCacheHome(t)
 

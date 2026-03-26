@@ -64,7 +64,6 @@ func RunDaemon(cfg Config) error {
 	if err := EnsureDir(paths.SessionDir); err != nil {
 		return err
 	}
-	_ = os.Remove(paths.SocketPath)
 
 	rt := &runtime{
 		paths:      paths,
@@ -76,6 +75,9 @@ func RunDaemon(cfg Config) error {
 		term:       termstate.New(termstate.DefaultRows, termstate.DefaultCols),
 	}
 
+	if err := rt.ensureSocketAvailable(); err != nil {
+		return err
+	}
 	if err := rt.startCommand(); err != nil {
 		return err
 	}
@@ -226,9 +228,6 @@ func (rt *runtime) writeInjectedShEnv() (string, error) {
 }
 
 func (rt *runtime) serve() error {
-	if err := rt.ensureSocketAvailable(); err != nil {
-		return err
-	}
 	ln, err := net.Listen("unix", rt.paths.SocketPath)
 	if err != nil {
 		return fmt.Errorf("listen on control socket: %w", err)
