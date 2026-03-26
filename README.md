@@ -93,6 +93,12 @@ Prompt helper:
 
 It prints a short marker such as `[pty:shared] ` when run inside a shared session and prints nothing outside one.
 
+Automatic prompt injection:
+
+- if `ptyshare` starts a Bash shell itself, it now injects the session marker into `PS1` automatically
+- this applies to the common `ptyshare new <session>` flow when your shell is Bash, and to `ptyshare start <session> -- /bin/bash`
+- other shells and arbitrary commands still use the manual helper path
+
 Minimal Bash example:
 
 ```sh

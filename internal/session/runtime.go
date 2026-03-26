@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -80,6 +81,10 @@ func (rt *runtime) startCommand() error {
 		}
 		command = []string{shell}
 	}
+	command, err = rt.prepareCommand(command)
+	if err != nil {
+		return err
+	}
 
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Env = append(os.Environ(), "PTYSHARE_SESSION="+rt.config.Name)
@@ -102,6 +107,38 @@ func (rt *runtime) startCommand() error {
 	go rt.capturePTY()
 	go rt.waitChild()
 	return nil
+}
+
+func (rt *runtime) prepareCommand(command []string) ([]string, error) {
+	if len(command) != 1 {
+		return command, nil
+	}
+	if filepath.Base(command[0]) != "bash" {
+		return command, nil
+	}
+	rcPath, err := rt.writeInjectedBashRC()
+	if err != nil {
+		return nil, err
+	}
+	return []string{command[0], "--rcfile", rcPath, "-i"}, nil
+}
+
+func (rt *runtime) writeInjectedBashRC() (string, error) {
+	rcPath := filepath.Join(rt.paths.SessionDir, "bashrc.injected")
+	content := strings.Join([]string{
+		"# ptyshare injected bashrc",
+		"if [ -f /etc/bash.bashrc ]; then . /etc/bash.bashrc; fi",
+		"if [ -f \"$HOME/.bashrc\" ]; then . \"$HOME/.bashrc\"; fi",
+		"case \"$PS1\" in",
+		"  \"[pty:${PTYSHARE_SESSION}] \"*) ;;",
+		"  *) PS1=\"[pty:${PTYSHARE_SESSION}] ${PS1}\" ;;",
+		"esac",
+		"",
+	}, "\n")
+	if err := os.WriteFile(rcPath, []byte(content), 0o600); err != nil {
+		return "", fmt.Errorf("write injected bashrc: %w", err)
+	}
+	return rcPath, nil
 }
 
 func (rt *runtime) serve() error {
