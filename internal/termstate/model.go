@@ -2,6 +2,7 @@ package termstate
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -29,6 +30,8 @@ type engine interface {
 	Feed(data []byte)
 	Resize(rows, cols int)
 	Snapshot() Snapshot
+	SetResponseWriter(w io.Writer)
+	SetAllowCursorQuery(fn func() bool)
 }
 
 type Model struct {
@@ -88,6 +91,18 @@ func (m *Model) Snapshot() Snapshot {
 	return snapshot
 }
 
+func (m *Model) SetResponseWriter(w io.Writer) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.engine.SetResponseWriter(w)
+}
+
+func (m *Model) SetAllowCursorQuery(fn func() bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.engine.SetAllowCursorQuery(fn)
+}
+
 func normalizeSize(rows, cols int) (int, int) {
 	if rows <= 0 {
 		rows = DefaultRows
@@ -103,10 +118,26 @@ type headlessEngine struct {
 }
 
 func newHeadlessEngine(rows, cols int) engine {
+	mw := &headlessterm.Middleware{
+		DeviceStatus: func(n int, next func(int)) {
+			// Keep cursor-position reporting policy outside the emulator.
+			if n == 6 {
+				return
+			}
+			next(n)
+		},
+		IdentifyTerminal: func(b byte, next func(byte)) {
+			// Keep DA/DA2 policy outside the emulator for now.
+		},
+		SetDynamicColor: func(prefix string, index int, terminator string, next func(string, int, string)) {
+			// Keep OSC 10/11 replies explicit until they are proven against our tests.
+		},
+	}
 	return &headlessEngine{
 		term: headlessterm.New(
 			headlessterm.WithSize(rows, cols),
 			headlessterm.WithPTYWriter(headlessterm.NoopPTYWriter{}),
+			headlessterm.WithMiddleware(mw),
 		),
 	}
 }
@@ -117,6 +148,32 @@ func (e *headlessEngine) Feed(data []byte) {
 
 func (e *headlessEngine) Resize(rows, cols int) {
 	e.term.Resize(rows, cols)
+}
+
+func (e *headlessEngine) SetResponseWriter(w io.Writer) {
+	if w == nil {
+		w = headlessterm.NoopPTYWriter{}
+	}
+	e.term.SetPTYWriter(w)
+}
+
+func (e *headlessEngine) SetAllowCursorQuery(fn func() bool) {
+	mw := e.term.Middleware()
+	if mw == nil {
+		mw = &headlessterm.Middleware{}
+	}
+	mw.DeviceStatus = func(n int, next func(int)) {
+		if n == 6 {
+			if fn != nil && fn() {
+				next(n)
+			}
+			return
+		}
+		next(n)
+	}
+	mw.IdentifyTerminal = func(b byte, next func(byte)) {}
+	mw.SetDynamicColor = func(prefix string, index int, terminator string, next func(string, int, string)) {}
+	e.term.SetMiddleware(mw)
 }
 
 func (e *headlessEngine) Snapshot() Snapshot {

@@ -115,6 +115,8 @@ func (rt *runtime) startCommand() error {
 
 	rt.cmd = cmd
 	rt.ptmx = ptmx
+	rt.term.SetResponseWriter(ptmx)
+	rt.term.SetAllowCursorQuery(rt.allowCursorQueryReply)
 	rt.state.Running = true
 	rt.state.PID = cmd.Process.Pid
 	rt.state.RecordPath = rt.paths.RecordPath
@@ -582,10 +584,8 @@ func (rt *runtime) capturePTY() {
 		n, err := rt.ptmx.Read(buf)
 		if n > 0 {
 			chunk := append([]byte(nil), buf[:n]...)
-			filtered, replies := rt.queries.Process(chunk, rt.term.Snapshot, rt.allowCursorQueryReply)
-			if len(filtered) > 0 {
-				rt.term.Feed(filtered)
-			}
+			filtered, replies := rt.queries.Process(chunk, rt.allowCursorQueryReply)
+			rt.term.Feed(chunk)
 			rt.recordCh <- append([]byte(nil), chunk...)
 			for _, reply := range replies {
 				_, _ = rt.ptmx.Write(reply)

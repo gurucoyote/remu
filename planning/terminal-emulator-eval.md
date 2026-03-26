@@ -195,3 +195,19 @@ At this point the evaluation is no longer hypothetical:
 - `go-headless-term` is the current emulator seam
 - `query.go` still exists, but the most fragile part of the previous design has been removed
 - the next emulator-level decision is whether to migrate more reply behavior into the emulator path or to only revisit that if tests reveal further gaps
+
+Current boundary after the first follow-up pass:
+
+- screen-state modeling is on `go-headless-term`
+- cursor-position reply handling can safely use the emulator path under the existing no-clients policy
+- DA / DA2 and OSC 10/11 replies remain explicit in `query.go`
+
+Reason:
+
+- `go-headless-term` identifies itself as VT220 (`ESC[?62;c`) through its public handler, which does not match the previous `ptyshare` `ESC[>...c` contract for `ESC[>c`
+- OSC 10/11 reply behavior is not yet proven strongly enough against the current `ptyshare` expectations
+
+So the correct near-term move is not "move all replies into the emulator". It is:
+
+- keep the response shim narrow
+- only migrate reply classes into the emulator when tests prove the behavior matches what `ptyshare` wants
