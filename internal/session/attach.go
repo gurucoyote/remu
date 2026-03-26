@@ -18,6 +18,7 @@ import (
 )
 
 const (
+	prefixKey  = 0x07 // Ctrl-G
 	detachKey  = 0x1c // Ctrl-\
 	acquireKey = 0x1d // Ctrl-]
 	releaseKey = 0x1f // Ctrl-/
@@ -96,7 +97,8 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 
 	setRole(resp.Role)
 	fmt.Fprintf(os.Stderr, "attached to %s as %s (client %s)\n", opts.Session, resp.Role, opts.ClientID)
-	fmt.Fprintln(os.Stderr, "controls: Ctrl-\\ detach, Ctrl-] take control, Ctrl-/ release control")
+	fmt.Fprintln(os.Stderr, "controls: Ctrl-G c take control, Ctrl-G r release, Ctrl-G d detach")
+	fmt.Fprintln(os.Stderr, "fallback controls: Ctrl-\\ detach, Ctrl-] take control, Ctrl-/ release control")
 	if resp.Message != "" {
 		fmt.Fprintf(os.Stderr, "ptyshare: %s\n", resp.Message)
 	}
@@ -132,6 +134,7 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 
 	go func() {
 		buf := make([]byte, 4096)
+		prefixPending := false
 		flushInput := func(payload []byte) {
 			if len(payload) == 0 {
 				return
@@ -142,6 +145,35 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 				Payload:  payload,
 			})
 		}
+		handleDetach := func() {
+			markDetached()
+			fmt.Fprintln(os.Stderr, "detaching")
+			_ = send(map[string]any{
+				"type": protocol.MessageDetach,
+			})
+			_ = conn.Close()
+		}
+		handleAcquire := func() {
+			fmt.Fprintln(os.Stderr, "requesting control")
+			_ = send(protocol.AcquireRequest{
+				Type:     protocol.MessageAcquire,
+				Session:  opts.Session,
+				ClientID: opts.ClientID,
+				Force:    true,
+			})
+		}
+		handleRelease := func() {
+			if getRole() == protocol.RoleController {
+				fmt.Fprintln(os.Stderr, "releasing control")
+			} else {
+				fmt.Fprintln(os.Stderr, "requesting release while not controller")
+			}
+			_ = send(protocol.ReleaseRequest{
+				Type:     protocol.MessageRelease,
+				Session:  opts.Session,
+				ClientID: opts.ClientID,
+			})
+		}
 
 		for {
 			n, err := os.Stdin.Read(buf)
@@ -149,43 +181,52 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 				payload := append([]byte(nil), buf[:n]...)
 				normal := make([]byte, 0, len(payload))
 				for _, b := range payload {
+					if prefixPending {
+						prefixPending = false
+						switch b {
+						case 'c', 'C':
+							flushInput(normal)
+							normal = normal[:0]
+							handleAcquire()
+							continue
+						case 'r', 'R':
+							flushInput(normal)
+							normal = normal[:0]
+							handleRelease()
+							continue
+						case 'd', 'D':
+							flushInput(normal)
+							normal = normal[:0]
+							handleDetach()
+							return
+						default:
+							normal = append(normal, prefixKey, b)
+							continue
+						}
+					}
 					switch b {
+					case prefixKey:
+						prefixPending = true
 					case detachKey:
 						flushInput(normal)
 						normal = normal[:0]
-						markDetached()
-						fmt.Fprintln(os.Stderr, "detaching")
-						_ = send(map[string]any{
-							"type": protocol.MessageDetach,
-						})
-						_ = conn.Close()
+						handleDetach()
 						return
 					case acquireKey:
 						flushInput(normal)
 						normal = normal[:0]
-						fmt.Fprintln(os.Stderr, "requesting control")
-						_ = send(protocol.AcquireRequest{
-							Type:     protocol.MessageAcquire,
-							Session:  opts.Session,
-							ClientID: opts.ClientID,
-							Force:    true,
-						})
+						handleAcquire()
 					case releaseKey:
 						flushInput(normal)
 						normal = normal[:0]
-						if getRole() == protocol.RoleController {
-							fmt.Fprintln(os.Stderr, "releasing control")
-						} else {
-							fmt.Fprintln(os.Stderr, "requesting release while not controller")
-						}
-						_ = send(protocol.ReleaseRequest{
-							Type:     protocol.MessageRelease,
-							Session:  opts.Session,
-							ClientID: opts.ClientID,
-						})
+						handleRelease()
 					default:
 						normal = append(normal, b)
 					}
+				}
+				if prefixPending && len(normal) > 0 {
+					flushInput(normal)
+					normal = normal[:0]
 				}
 				flushInput(normal)
 			}

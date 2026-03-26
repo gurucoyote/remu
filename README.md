@@ -52,9 +52,12 @@ If a viewer temporarily takes control from an existing controller, a later `rele
 
 Current interactive controls while attached:
 
-- `Ctrl-\` detach
-- `Ctrl-]` force-take control
-- `Ctrl-/` release control
+- preferred sequence: `Ctrl-G c` force-take control
+- preferred sequence: `Ctrl-G r` release control
+- preferred sequence: `Ctrl-G d` detach
+- fallback: `Ctrl-\` detach
+- fallback: `Ctrl-]` force-take control
+- fallback: `Ctrl-/` release control
 
 This is still a Gate 1 prototype. The session runtime is real enough for local same-user experimentation, but the protocol and UX are still evolving.
 
