@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -21,9 +22,11 @@ type testDaemon struct {
 }
 
 type attachedTestClient struct {
-	id   string
-	conn net.Conn
-	dec  *json.Decoder
+	id       string
+	conn     net.Conn
+	dec      *json.Decoder
+	outputMu sync.Mutex
+	output   []byte
 }
 
 func TestIntegrationControlHandoffAndReturn(t *testing.T) {
@@ -180,6 +183,36 @@ func TestIntegrationQueryScreenShowsCurrentPrompt(t *testing.T) {
 			t.Fatalf("timed out waiting for prompt in screen snapshot")
 		}
 		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+func TestIntegrationTerminalQueriesDoNotLeakToClients(t *testing.T) {
+	setTempCacheHome(t)
+
+	td := startTestDaemon(t, uniqueTestSessionName("query-filter-int"), []string{"/bin/sh"}, true)
+	defer td.stop(t)
+
+	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
+	defer c1.close()
+
+	if err := c1.sendInput("printf '\\033[6n\\033[>c\\033]10;?\\a\\033]11;?\\a'\n"); err != nil {
+		t.Fatalf("sendInput query burst: %v", err)
+	}
+
+	time.Sleep(300 * time.Millisecond)
+	for _, needle := range []string{"\x1b[>c", "\x1b]10;?\a", "\x1b]11;?\a"} {
+		if c1.outputContains(needle) {
+			t.Fatalf("client output leaked terminal query %q", needle)
+		}
+	}
+
+	if err := c1.sendInput("printf '\\033[6n'\n"); err != nil {
+		t.Fatalf("sendInput query burst: %v", err)
+	}
+
+	time.Sleep(300 * time.Millisecond)
+	if !c1.outputContains("\x1b[6n") {
+		t.Fatal("expected cursor-position query to remain visible until ptyshare handles it safely")
 	}
 }
 
@@ -792,6 +825,22 @@ func attachTestClient(t *testing.T, paths Paths, sessionName, clientID string, w
 				if err := client.dec.Decode(&raw); err != nil {
 					return
 				}
+				var env struct {
+					Type protocol.MessageType `json:"type"`
+				}
+				if err := json.Unmarshal(raw, &env); err != nil {
+					continue
+				}
+				if env.Type != protocol.MessageOutput {
+					continue
+				}
+				var msg protocol.OutputMessage
+				if err := json.Unmarshal(raw, &msg); err != nil {
+					continue
+				}
+				client.outputMu.Lock()
+				client.output = append(client.output, msg.Payload...)
+				client.outputMu.Unlock()
 			}
 		}()
 	}
@@ -808,6 +857,12 @@ func (c *attachedTestClient) sendInput(payload string) error {
 		ClientID: c.id,
 		Payload:  []byte(payload),
 	})
+}
+
+func (c *attachedTestClient) outputContains(needle string) bool {
+	c.outputMu.Lock()
+	defer c.outputMu.Unlock()
+	return strings.Contains(string(c.output), needle)
 }
 
 func waitForStatus(t *testing.T, paths Paths, sessionName string, pred func(protocol.Status) bool) protocol.Status {

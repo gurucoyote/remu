@@ -48,6 +48,7 @@ type runtime struct {
 	recordCh   chan []byte
 	recordDone chan struct{}
 	term       *termstate.Model
+	queries    terminalQueryResponder
 }
 
 const attachBacklogBytes int64 = 16 * 1024
@@ -580,8 +581,14 @@ func (rt *runtime) capturePTY() {
 		n, err := rt.ptmx.Read(buf)
 		if n > 0 {
 			chunk := append([]byte(nil), buf[:n]...)
-			rt.term.Feed(chunk)
+			filtered, replies := rt.queries.Process(chunk, rt.term.Snapshot)
+			if len(filtered) > 0 {
+				rt.term.Feed(filtered)
+			}
 			rt.recordCh <- append([]byte(nil), chunk...)
+			for _, reply := range replies {
+				_, _ = rt.ptmx.Write(reply)
+			}
 			rt.mu.Lock()
 			clients := make([]*clientConn, 0, len(rt.clients))
 			for _, client := range rt.clients {
@@ -590,11 +597,13 @@ func (rt *runtime) capturePTY() {
 			rt.mu.Unlock()
 			msg := protocol.OutputMessage{
 				Type:    protocol.MessageOutput,
-				Payload: chunk,
+				Payload: filtered,
 			}
-			for _, client := range clients {
-				if !client.trySend(msg) {
-					go rt.detachClient(client.id)
+			if len(filtered) > 0 {
+				for _, client := range clients {
+					if !client.trySend(msg) {
+						go rt.detachClient(client.id)
+					}
 				}
 			}
 		}
