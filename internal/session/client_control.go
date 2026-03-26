@@ -79,7 +79,7 @@ func readSingleResponse(conn net.Conn) error {
 	}
 	probe.Type = resp.Type
 	if probe.Type == protocol.MessageError {
-		return fmt.Errorf(resp.Message)
+		return fmt.Errorf("%s", resp.Message)
 	}
 	return nil
 }

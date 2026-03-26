@@ -58,7 +58,7 @@ func QueryStatus(paths Paths, sessionName string) (protocol.Status, error) {
 		return protocol.Status{}, err
 	}
 	if !resp.OK {
-		return protocol.Status{}, fmt.Errorf(resp.Message)
+		return protocol.Status{}, fmt.Errorf("%s", resp.Message)
 	}
 	return resp.State, nil
 }

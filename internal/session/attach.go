@@ -91,7 +91,7 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 		return err
 	}
 	if !resp.OK {
-		return fmt.Errorf(resp.Message)
+		return fmt.Errorf("%s", resp.Message)
 	}
 
 	setRole(resp.Role)

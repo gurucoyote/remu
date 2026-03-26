@@ -27,6 +27,7 @@ type SessionState struct {
 	PID                int
 	ControllerClientID string
 	LastControllerID   string
+	ReturnControllerID string
 	Clients            map[string]ClientState
 	Rows               int
 	Cols               int
@@ -70,6 +71,7 @@ func Acquire(state SessionState, clientID string, force bool) (SessionState, err
 		prev.Role = protocol.RoleViewer
 		state.Clients[prevID] = prev
 		state.LastControllerID = prevID
+		state.ReturnControllerID = prevID
 	}
 	client.Role = protocol.RoleController
 	state.Clients[clientID] = client
@@ -88,7 +90,17 @@ func Release(state SessionState, clientID string) (SessionState, error) {
 	client.Role = protocol.RoleViewer
 	state.Clients[clientID] = client
 	state.LastControllerID = clientID
+	if returnID := state.ReturnControllerID; returnID != "" && returnID != clientID {
+		if previous, ok := state.Clients[returnID]; ok {
+			previous.Role = protocol.RoleController
+			state.Clients[returnID] = previous
+			state.ControllerClientID = returnID
+			state.ReturnControllerID = ""
+			return state, nil
+		}
+	}
 	state.ControllerClientID = ""
+	state.ReturnControllerID = ""
 	return state, nil
 }
 
@@ -99,7 +111,23 @@ func DetachClient(state SessionState, clientID string) SessionState {
 			state.Clients[clientID] = client
 		}
 		state.LastControllerID = clientID
-		state.ControllerClientID = ""
+		if returnID := state.ReturnControllerID; returnID != "" && returnID != clientID {
+			if previous, ok := state.Clients[returnID]; ok {
+				previous.Role = protocol.RoleController
+				state.Clients[returnID] = previous
+				state.ControllerClientID = returnID
+				state.ReturnControllerID = ""
+			} else {
+				state.ControllerClientID = ""
+				state.ReturnControllerID = ""
+			}
+		} else {
+			state.ControllerClientID = ""
+			state.ReturnControllerID = ""
+		}
+	}
+	if clientID == state.ReturnControllerID {
+		state.ReturnControllerID = ""
 	}
 	delete(state.Clients, clientID)
 	return state

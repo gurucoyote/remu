@@ -157,6 +157,25 @@ Next step:
 - keep this open as a concrete bug to re-test after dead-session attach/reopen changes
 - likely area: attach client shutdown / raw-mode restoration / terminal cleanup ordering
 
+### 6. Temporary takeover should hand back automatically
+
+Observed by user:
+
+- if client B takes control from client A and later releases or detaches, control currently falls to "nobody"
+- client A remains attached as a viewer and must manually reacquire control
+
+Desired behavior:
+
+- a forced takeover should remember the previous controller
+- when the temporary controller releases or detaches, control should return to the previous controller if still attached
+- if that previous controller is gone, fall back to "no controller"
+
+Implementation stance for v1:
+
+- keep this to a single-level handback rule
+- do not build a complex ownership stack yet
+- preserve explicit `control --client-id <id>` for directed handoff when the user wants to choose a specific viewer
+
 ## Priority order
 
 Recommended implementation order:
@@ -165,7 +184,8 @@ Recommended implementation order:
 2. `clear`
 3. `rm` / `delete`
 4. improved stopped-session error/messages throughout
-5. investigate viewer terminal cleanup bug if still reproducible
+5. temporary takeover handback
+6. investigate viewer terminal cleanup bug if still reproducible
 
 ## Design constraint reminders
 

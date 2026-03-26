@@ -29,7 +29,7 @@ func newKillCmd() *cobra.Command {
 				}
 			}
 			if len(failures) > 0 {
-				return fmt.Errorf(strings.Join(failures, "; "))
+				return fmt.Errorf("%s", strings.Join(failures, "; "))
 			}
 			return nil
 		},
