@@ -21,9 +21,12 @@ func TestPrepareCommandInjectsBashPromptRC(t *testing.T) {
 		t.Fatalf("ensure dir: %v", err)
 	}
 
-	command, err := rt.prepareCommand([]string{"/bin/bash"})
+	command, extraEnv, err := rt.prepareCommand([]string{"/bin/bash"})
 	if err != nil {
 		t.Fatalf("prepare command: %v", err)
+	}
+	if len(extraEnv) != 0 {
+		t.Fatalf("extraEnv len = %d, want 0 for bash", len(extraEnv))
 	}
 	if len(command) != 4 {
 		t.Fatalf("command len = %d, want 4", len(command))
@@ -44,6 +47,71 @@ func TestPrepareCommandInjectsBashPromptRC(t *testing.T) {
 		"[pty:${PTYSHARE_SESSION}]",
 	) {
 		t.Fatalf("injected rcfile missing expected prompt content:\n%s", got)
+	}
+}
+
+func TestPrepareCommandInjectsShEnv(t *testing.T) {
+	base := t.TempDir()
+	rt := &runtime{
+		paths: Paths{
+			SessionDir: filepath.Join(base, "session"),
+		},
+		config: Config{
+			Name: "codex",
+		},
+	}
+	if err := EnsureDir(rt.paths.SessionDir); err != nil {
+		t.Fatalf("ensure dir: %v", err)
+	}
+
+	command, extraEnv, err := rt.prepareCommand([]string{"/bin/sh"})
+	if err != nil {
+		t.Fatalf("prepare command: %v", err)
+	}
+	if len(command) != 1 || command[0] != "/bin/sh" {
+		t.Fatalf("unexpected sh command: %#v", command)
+	}
+	if len(extraEnv) == 0 || !strings.HasPrefix(extraEnv[0], "ENV=") {
+		t.Fatalf("missing ENV injection for sh: %#v", extraEnv)
+	}
+
+	envPath := strings.TrimPrefix(extraEnv[0], "ENV=")
+	content, err := os.ReadFile(envPath)
+	if err != nil {
+		t.Fatalf("read injected sh env: %v", err)
+	}
+	if got := string(content); got == "" || !containsAll(got,
+		"PTYSHARE_ORIG_ENV",
+		"[pty:${PTYSHARE_SESSION}]",
+	) {
+		t.Fatalf("injected sh env missing expected prompt content:\n%s", got)
+	}
+}
+
+func TestPrepareCommandSkipsInjectionWhenNoPrompt(t *testing.T) {
+	base := t.TempDir()
+	rt := &runtime{
+		paths: Paths{
+			SessionDir: filepath.Join(base, "session"),
+		},
+		config: Config{
+			Name:     "codex",
+			NoPrompt: true,
+		},
+	}
+	if err := EnsureDir(rt.paths.SessionDir); err != nil {
+		t.Fatalf("ensure dir: %v", err)
+	}
+
+	command, extraEnv, err := rt.prepareCommand([]string{"/bin/sh"})
+	if err != nil {
+		t.Fatalf("prepare command: %v", err)
+	}
+	if len(command) != 1 || command[0] != "/bin/sh" {
+		t.Fatalf("unexpected command with no-prompt: %#v", command)
+	}
+	if len(extraEnv) != 0 {
+		t.Fatalf("extraEnv len = %d, want 0 when no-prompt is set", len(extraEnv))
 	}
 }
 

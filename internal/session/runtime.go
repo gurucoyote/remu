@@ -19,8 +19,9 @@ import (
 )
 
 type Config struct {
-	Name    string
-	Command []string
+	Name     string
+	Command  []string
+	NoPrompt bool
 }
 
 type clientConn struct {
@@ -81,13 +82,14 @@ func (rt *runtime) startCommand() error {
 		}
 		command = []string{shell}
 	}
-	command, err = rt.prepareCommand(command)
+	command, extraEnv, err := rt.prepareCommand(command)
 	if err != nil {
 		return err
 	}
 
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Env = append(os.Environ(), "PTYSHARE_SESSION="+rt.config.Name)
+	cmd.Env = append(cmd.Env, extraEnv...)
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
 		return fmt.Errorf("start pty command: %w", err)
@@ -109,18 +111,33 @@ func (rt *runtime) startCommand() error {
 	return nil
 }
 
-func (rt *runtime) prepareCommand(command []string) ([]string, error) {
+func (rt *runtime) prepareCommand(command []string) ([]string, []string, error) {
+	if rt.config.NoPrompt {
+		return command, nil, nil
+	}
 	if len(command) != 1 {
-		return command, nil
+		return command, nil, nil
 	}
-	if filepath.Base(command[0]) != "bash" {
-		return command, nil
+	switch filepath.Base(command[0]) {
+	case "bash":
+		rcPath, err := rt.writeInjectedBashRC()
+		if err != nil {
+			return nil, nil, err
+		}
+		return []string{command[0], "--rcfile", rcPath, "-i"}, nil, nil
+	case "sh", "ash":
+		envPath, err := rt.writeInjectedShEnv()
+		if err != nil {
+			return nil, nil, err
+		}
+		extraEnv := []string{"ENV=" + envPath}
+		if original := os.Getenv("ENV"); original != "" {
+			extraEnv = append(extraEnv, "PTYSHARE_ORIG_ENV="+original)
+		}
+		return command, extraEnv, nil
+	default:
+		return command, nil, nil
 	}
-	rcPath, err := rt.writeInjectedBashRC()
-	if err != nil {
-		return nil, err
-	}
-	return []string{command[0], "--rcfile", rcPath, "-i"}, nil
 }
 
 func (rt *runtime) writeInjectedBashRC() (string, error) {
@@ -139,6 +156,23 @@ func (rt *runtime) writeInjectedBashRC() (string, error) {
 		return "", fmt.Errorf("write injected bashrc: %w", err)
 	}
 	return rcPath, nil
+}
+
+func (rt *runtime) writeInjectedShEnv() (string, error) {
+	envPath := filepath.Join(rt.paths.SessionDir, "shenv.injected")
+	content := strings.Join([]string{
+		"# ptyshare injected sh env",
+		"if [ -n \"$PTYSHARE_ORIG_ENV\" ] && [ -f \"$PTYSHARE_ORIG_ENV\" ]; then . \"$PTYSHARE_ORIG_ENV\"; fi",
+		"case \"$PS1\" in",
+		"  \"[pty:${PTYSHARE_SESSION}] \"*) ;;",
+		"  *) PS1=\"[pty:${PTYSHARE_SESSION}] ${PS1:-\\$ }\" ;;",
+		"esac",
+		"",
+	}, "\n")
+	if err := os.WriteFile(envPath, []byte(content), 0o600); err != nil {
+		return "", fmt.Errorf("write injected sh env: %w", err)
+	}
+	return envPath, nil
 }
 
 func (rt *runtime) serve() error {
@@ -575,6 +609,7 @@ func (rt *runtime) writeMetadataLocked() error {
 		StartedAt:     rt.state.StartedAt,
 		EndedAt:       rt.state.EndedAt,
 		Command:       rt.config.Command,
+		NoPrompt:      rt.config.NoPrompt,
 		BytesRecorded: rt.state.BytesRecorded,
 	})
 }
@@ -611,6 +646,9 @@ func SpawnDaemon(binary string, cfg Config) error {
 	}
 
 	args := []string{"daemon", cfg.Name}
+	if cfg.NoPrompt {
+		args = append(args, "--no-prompt")
+	}
 	if len(cfg.Command) > 0 {
 		args = append(args, "--")
 		args = append(args, cfg.Command...)

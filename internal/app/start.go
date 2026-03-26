@@ -10,7 +10,9 @@ import (
 )
 
 func newStartCmd() *cobra.Command {
-	return &cobra.Command{
+	var noPrompt bool
+
+	cmd := &cobra.Command{
 		Use:   "start <session> [cmd...]",
 		Short: "Create a detached session",
 		Args:  requireSessionArg,
@@ -20,8 +22,9 @@ func newStartCmd() *cobra.Command {
 				return err
 			}
 			if err := session.SpawnDaemon(binary, session.Config{
-				Name:    args[0],
-				Command: args[1:],
+				Name:     args[0],
+				Command:  args[1:],
+				NoPrompt: noPrompt,
 			}); err != nil {
 				return err
 			}
@@ -29,4 +32,7 @@ func newStartCmd() *cobra.Command {
 			return err
 		},
 	}
+
+	cmd.Flags().BoolVar(&noPrompt, "no-prompt", false, "disable automatic prompt marker injection")
+	return cmd
 }

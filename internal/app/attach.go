@@ -53,8 +53,9 @@ func newAttachCmd() *cobra.Command {
 				return err
 			}
 			if err := session.SpawnDaemon(binary, session.Config{
-				Name:    sessionName,
-				Command: meta.Command,
+				Name:     sessionName,
+				Command:  meta.Command,
+				NoPrompt: meta.NoPrompt,
 			}); err != nil {
 				return err
 			}

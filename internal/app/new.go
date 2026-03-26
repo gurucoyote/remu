@@ -15,6 +15,7 @@ func newNewCmd() *cobra.Command {
 	var force bool
 	var viewer bool
 	var clientID string
+	var noPrompt bool
 
 	cmd := &cobra.Command{
 		Use:   "new <session> [cmd...]",
@@ -38,8 +39,9 @@ func newNewCmd() *cobra.Command {
 				return err
 			}
 			if err := session.SpawnDaemon(binary, session.Config{
-				Name:    sessionName,
-				Command: command,
+				Name:     sessionName,
+				Command:  command,
+				NoPrompt: noPrompt,
 			}); err != nil {
 				return err
 			}
@@ -58,6 +60,7 @@ func newNewCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&force, "force", false, "steal control if another controller is present")
 	cmd.Flags().BoolVar(&viewer, "viewer", false, "attach as viewer")
 	cmd.Flags().StringVar(&clientID, "client-id", "", "explicit client id")
+	cmd.Flags().BoolVar(&noPrompt, "no-prompt", false, "disable automatic prompt marker injection")
 	return cmd
 }
 

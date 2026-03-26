@@ -95,9 +95,11 @@ It prints a short marker such as `[pty:shared] ` when run inside a shared sessio
 
 Automatic prompt injection:
 
-- if `ptyshare` starts a Bash shell itself, it now injects the session marker into `PS1` automatically
-- this applies to the common `ptyshare new <session>` flow when your shell is Bash, and to `ptyshare start <session> -- /bin/bash`
-- other shells and arbitrary commands still use the manual helper path
+- if `ptyshare` starts a Bash shell itself, it injects the session marker into `PS1` automatically
+- if `ptyshare` starts a Bourne-style shell such as `sh` or BusyBox `ash`, it injects the marker through `ENV`
+- this covers the common `ptyshare new <session>` flow and explicit starts such as `ptyshare start <session> -- /bin/bash` or `ptyshare start <session> -- /bin/sh`
+- arbitrary commands still use the manual helper path
+- pass `--no-prompt` to `new` or `start` to disable automatic prompt marker injection
 
 Minimal Bash example:
 
