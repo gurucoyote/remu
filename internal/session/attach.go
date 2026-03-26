@@ -1,0 +1,267 @@
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/signal"
+	"sync"
+	"time"
+
+	"golang.org/x/term"
+
+	"github.com/esar/tools/go/ptyshare/internal/protocol"
+)
+
+const (
+	detachKey  = 0x1c // Ctrl-\
+	acquireKey = 0x1d // Ctrl-]
+	releaseKey = 0x1f // Ctrl-/
+)
+
+type AttachOptions struct {
+	Session     string
+	ClientID    string
+	WantControl bool
+	Force       bool
+}
+
+func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) error {
+	conn, err := DialControl(paths.SocketPath)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	var writeMu sync.Mutex
+	detached := make(chan struct{})
+	var detachOnce sync.Once
+	var roleMu sync.RWMutex
+	currentRole := protocol.RoleViewer
+
+	markDetached := func() {
+		detachOnce.Do(func() {
+			close(detached)
+		})
+	}
+	isDetached := func() bool {
+		select {
+		case <-detached:
+			return true
+		default:
+			return false
+		}
+	}
+	send := func(msg any) error {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		return SendJSON(conn, msg)
+	}
+	setRole := func(role protocol.Role) {
+		roleMu.Lock()
+		currentRole = role
+		roleMu.Unlock()
+	}
+	getRole := func() protocol.Role {
+		roleMu.RLock()
+		defer roleMu.RUnlock()
+		return currentRole
+	}
+
+	size, _ := terminalSize()
+	req := protocol.AttachRequest{
+		Type:        protocol.MessageAttachReq,
+		Session:     opts.Session,
+		ClientID:    opts.ClientID,
+		WantControl: opts.WantControl,
+		Force:       opts.Force,
+		Size:        size,
+	}
+	if err := send(req); err != nil {
+		return err
+	}
+
+	dec := json.NewDecoder(conn)
+	var resp protocol.AttachResponse
+	if err := dec.Decode(&resp); err != nil {
+		return err
+	}
+	if !resp.OK {
+		return fmt.Errorf(resp.Message)
+	}
+
+	setRole(resp.Role)
+	fmt.Fprintf(os.Stderr, "attached to %s as %s (client %s)\n", opts.Session, resp.Role, opts.ClientID)
+	fmt.Fprintln(os.Stderr, "controls: Ctrl-\\ detach, Ctrl-] take control, Ctrl-/ release control")
+	if resp.Message != "" {
+		fmt.Fprintf(os.Stderr, "ptyshare: %s\n", resp.Message)
+	}
+
+	oldState, err := term.MakeRaw(int(os.Stdin.Fd()))
+	if err == nil {
+		defer term.Restore(int(os.Stdin.Fd()), oldState)
+	}
+
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
+	defer stop()
+
+	go func() {
+		ticker := time.NewTicker(500 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				size, err := terminalSize()
+				if err != nil {
+					continue
+				}
+				_ = send(protocol.ResizeMessage{
+					Type:     protocol.MessageResize,
+					ClientID: opts.ClientID,
+					Size:     size,
+				})
+			}
+		}
+	}()
+
+	go func() {
+		buf := make([]byte, 4096)
+		flushInput := func(payload []byte) {
+			if len(payload) == 0 {
+				return
+			}
+			_ = send(protocol.InputMessage{
+				Type:     protocol.MessageInput,
+				ClientID: opts.ClientID,
+				Payload:  payload,
+			})
+		}
+
+		for {
+			n, err := os.Stdin.Read(buf)
+			if n > 0 {
+				payload := append([]byte(nil), buf[:n]...)
+				normal := make([]byte, 0, len(payload))
+				for _, b := range payload {
+					switch b {
+					case detachKey:
+						flushInput(normal)
+						normal = normal[:0]
+						markDetached()
+						fmt.Fprintln(os.Stderr, "detaching")
+						_ = send(map[string]any{
+							"type": protocol.MessageDetach,
+						})
+						_ = conn.Close()
+						return
+					case acquireKey:
+						flushInput(normal)
+						normal = normal[:0]
+						fmt.Fprintln(os.Stderr, "requesting control")
+						_ = send(protocol.AcquireRequest{
+							Type:     protocol.MessageAcquire,
+							Session:  opts.Session,
+							ClientID: opts.ClientID,
+							Force:    true,
+						})
+					case releaseKey:
+						flushInput(normal)
+						normal = normal[:0]
+						if getRole() == protocol.RoleController {
+							fmt.Fprintln(os.Stderr, "releasing control")
+						} else {
+							fmt.Fprintln(os.Stderr, "requesting release while not controller")
+						}
+						_ = send(protocol.ReleaseRequest{
+							Type:     protocol.MessageRelease,
+							Session:  opts.Session,
+							ClientID: opts.ClientID,
+						})
+					default:
+						normal = append(normal, b)
+					}
+				}
+				flushInput(normal)
+			}
+			if err != nil {
+				_ = conn.Close()
+				return
+			}
+		}
+	}()
+
+	for {
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			if isDetached() || errors.Is(err, net.ErrClosed) {
+				return nil
+			}
+			return err
+		}
+
+		var probe struct {
+			Type protocol.MessageType `json:"type"`
+		}
+		if err := json.Unmarshal(raw, &probe); err != nil {
+			return err
+		}
+
+		switch probe.Type {
+		case protocol.MessageOutput:
+			var msg protocol.OutputMessage
+			if err := json.Unmarshal(raw, &msg); err != nil {
+				return err
+			}
+			if _, err := os.Stdout.Write(msg.Payload); err != nil {
+				return err
+			}
+		case protocol.MessageStatusResp:
+			var msg protocol.StatusResponse
+			if err := json.Unmarshal(raw, &msg); err != nil {
+				return err
+			}
+			nextRole := roleForClient(msg.State, opts.ClientID)
+			if nextRole != "" && nextRole != getRole() {
+				setRole(nextRole)
+				fmt.Fprintf(os.Stderr, "role changed: %s\n", nextRole)
+			}
+			if !msg.State.Running {
+				return nil
+			}
+		case protocol.MessageError:
+			var msg protocol.ErrorMessage
+			if err := json.Unmarshal(raw, &msg); err != nil {
+				return err
+			}
+			fmt.Fprintf(os.Stderr, "ptyshare: %s\n", msg.Message)
+		default:
+			return nil
+		}
+	}
+}
+
+func terminalSize() (protocol.Size, error) {
+	width, height, err := term.GetSize(int(os.Stdout.Fd()))
+	if err != nil {
+		return protocol.Size{}, err
+	}
+	return protocol.Size{Rows: height, Cols: width}, nil
+}
+
+func roleForClient(state protocol.Status, clientID string) protocol.Role {
+	for _, client := range state.Clients {
+		if client.ID == clientID {
+			return client.Role
+		}
+	}
+	return ""
+}

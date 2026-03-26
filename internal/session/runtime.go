@@ -1,0 +1,595 @@
+package session
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/creack/pty"
+
+	"github.com/esar/tools/go/ptyshare/internal/control"
+	"github.com/esar/tools/go/ptyshare/internal/protocol"
+)
+
+type Config struct {
+	Name    string
+	Command []string
+}
+
+type clientConn struct {
+	id   string
+	conn net.Conn
+	enc  *json.Encoder
+}
+
+type runtime struct {
+	paths   Paths
+	config  Config
+	ln      net.Listener
+	ptmx    *os.File
+	record  *os.File
+	cmd     *exec.Cmd
+	mu      sync.Mutex
+	state   control.SessionState
+	clients map[string]*clientConn
+}
+
+func RunDaemon(cfg Config) error {
+	paths, err := ResolvePaths(cfg.Name)
+	if err != nil {
+		return err
+	}
+	if err := EnsureDir(paths.SessionDir); err != nil {
+		return err
+	}
+	_ = os.Remove(paths.SocketPath)
+
+	rt := &runtime{
+		paths:   paths,
+		config:  cfg,
+		state:   control.NewSessionState(cfg.Name),
+		clients: map[string]*clientConn{},
+	}
+
+	if err := rt.startCommand(); err != nil {
+		return err
+	}
+	defer rt.cleanup()
+
+	return rt.serve()
+}
+
+func (rt *runtime) startCommand() error {
+	record, err := os.OpenFile(rt.paths.RecordPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return fmt.Errorf("open record file: %w", err)
+	}
+	rt.record = record
+
+	command := rt.config.Command
+	if len(command) == 0 {
+		shell := os.Getenv("SHELL")
+		if shell == "" {
+			shell = "/bin/sh"
+		}
+		command = []string{shell}
+	}
+
+	cmd := exec.Command(command[0], command[1:]...)
+	cmd.Env = append(os.Environ(), "PTYSHARE_SESSION="+rt.config.Name)
+	ptmx, err := pty.Start(cmd)
+	if err != nil {
+		return fmt.Errorf("start pty command: %w", err)
+	}
+
+	rt.cmd = cmd
+	rt.ptmx = ptmx
+	rt.state.Running = true
+	rt.state.PID = cmd.Process.Pid
+	rt.state.RecordPath = rt.paths.RecordPath
+	rt.state.StartedAt = time.Now()
+
+	if err := rt.writeMetadata(); err != nil {
+		return err
+	}
+
+	go rt.capturePTY()
+	go rt.waitChild()
+	return nil
+}
+
+func (rt *runtime) serve() error {
+	ln, err := net.Listen("unix", rt.paths.SocketPath)
+	if err != nil {
+		return fmt.Errorf("listen on control socket: %w", err)
+	}
+	rt.ln = ln
+	defer ln.Close()
+	if err := os.Chmod(rt.paths.SocketPath, 0o600); err != nil {
+		return err
+	}
+
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			if !rt.isRunning() {
+				return nil
+			}
+			continue
+		}
+		go rt.handleConn(conn)
+	}
+}
+
+func (rt *runtime) handleConn(conn net.Conn) {
+	defer conn.Close()
+	dec := json.NewDecoder(conn)
+
+	var raw json.RawMessage
+	if err := dec.Decode(&raw); err != nil {
+		_ = conn.Close()
+		return
+	}
+	var probe struct {
+		Type protocol.MessageType `json:"type"`
+	}
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		_ = sessionError(conn, "invalid control message")
+		return
+	}
+
+	switch probe.Type {
+	case protocol.MessageStatusReq:
+		_ = rt.handleStatusConn(conn)
+	case protocol.MessageAttachReq:
+		var req protocol.AttachRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			_ = sessionError(conn, "invalid attach request")
+			return
+		}
+		_ = rt.handleAttachConn(conn, dec, req)
+	case protocol.MessageAcquire:
+		var req protocol.AcquireRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			_ = sessionError(conn, "invalid acquire request")
+			return
+		}
+		_ = rt.handleAcquireConn(conn, req)
+	case protocol.MessageRelease:
+		var req protocol.ReleaseRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			_ = sessionError(conn, "invalid release request")
+			return
+		}
+		_ = rt.handleReleaseConn(conn, req)
+	case protocol.MessageDetachReq:
+		var req protocol.DetachRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			_ = sessionError(conn, "invalid detach request")
+			return
+		}
+		_ = rt.handleDetachConn(conn, req)
+	default:
+		_ = sessionError(conn, "unsupported control message")
+	}
+}
+
+func (rt *runtime) handleStatusConn(conn net.Conn) error {
+	defer conn.Close()
+	resp := protocol.StatusResponse{
+		Type:  protocol.MessageStatusResp,
+		OK:    true,
+		State: rt.snapshotStatus(),
+	}
+	return json.NewEncoder(conn).Encode(resp)
+}
+
+func (rt *runtime) handleAttachConn(conn net.Conn, dec *json.Decoder, req protocol.AttachRequest) error {
+	if req.ClientID == "" {
+		return sessionError(conn, "client_id is required")
+	}
+
+	client := control.ClientState{
+		ID:         req.ClientID,
+		AttachedAt: time.Now(),
+		Rows:       req.Size.Rows,
+		Cols:       req.Size.Cols,
+	}
+	attachMessage := ""
+
+	rt.mu.Lock()
+	rt.state = control.AttachClient(rt.state, client)
+	if req.WantControl {
+		nextState, err := rt.applyAcquireLocked(req.ClientID, req.Force)
+		if err == nil {
+			rt.state = nextState
+		} else {
+			attachMessage = err.Error()
+		}
+	}
+	current := rt.state.Clients[req.ClientID]
+	cc := &clientConn{
+		id:   req.ClientID,
+		conn: conn,
+		enc:  json.NewEncoder(conn),
+	}
+	rt.clients[req.ClientID] = cc
+	status := rt.snapshotStatusLocked()
+	rt.mu.Unlock()
+
+	if err := cc.enc.Encode(protocol.AttachResponse{
+		Type:    protocol.MessageAttachResp,
+		OK:      true,
+		Message: attachMessage,
+		Role:    current.Role,
+		State:   status,
+	}); err != nil {
+		rt.detachClient(req.ClientID)
+		return err
+	}
+
+	for {
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			rt.detachClient(req.ClientID)
+			return nil
+		}
+		var env struct {
+			Type protocol.MessageType `json:"type"`
+		}
+		if err := json.Unmarshal(raw, &env); err != nil {
+			rt.detachClient(req.ClientID)
+			return err
+		}
+		switch env.Type {
+		case protocol.MessageInput:
+			var msg protocol.InputMessage
+			if err := json.Unmarshal(raw, &msg); err != nil {
+				rt.detachClient(req.ClientID)
+				return err
+			}
+			_ = rt.handleInput(msg)
+		case protocol.MessageResize:
+			var msg protocol.ResizeMessage
+			if err := json.Unmarshal(raw, &msg); err != nil {
+				rt.detachClient(req.ClientID)
+				return err
+			}
+			_ = rt.handleResize(msg)
+		case protocol.MessageAcquire:
+			var msg protocol.AcquireRequest
+			if err := json.Unmarshal(raw, &msg); err != nil {
+				rt.detachClient(req.ClientID)
+				return err
+			}
+			_ = rt.handleAcquire(msg)
+		case protocol.MessageRelease:
+			var msg protocol.ReleaseRequest
+			if err := json.Unmarshal(raw, &msg); err != nil {
+				rt.detachClient(req.ClientID)
+				return err
+			}
+			_ = rt.handleRelease(msg)
+		case protocol.MessageDetach:
+			rt.detachClient(req.ClientID)
+			return nil
+		default:
+			_ = sessionError(conn, "unsupported attach message")
+		}
+	}
+}
+
+func (rt *runtime) handleInput(msg protocol.InputMessage) error {
+	rt.mu.Lock()
+	controllerID := rt.state.ControllerClientID
+	rt.mu.Unlock()
+	if controllerID != msg.ClientID {
+		return nil
+	}
+	_, err := rt.ptmx.Write(msg.Payload)
+	return err
+}
+
+func (rt *runtime) handleResize(msg protocol.ResizeMessage) error {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.state.ControllerClientID != msg.ClientID {
+		return nil
+	}
+	rt.state.Rows = msg.Size.Rows
+	rt.state.Cols = msg.Size.Cols
+	if client, ok := rt.state.Clients[msg.ClientID]; ok {
+		client.Rows = msg.Size.Rows
+		client.Cols = msg.Size.Cols
+		rt.state.Clients[msg.ClientID] = client
+	}
+	return pty.Setsize(rt.ptmx, &pty.Winsize{Rows: uint16(msg.Size.Rows), Cols: uint16(msg.Size.Cols)})
+}
+
+func (rt *runtime) handleAcquire(msg protocol.AcquireRequest) error {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	state, err := rt.applyAcquireLocked(msg.ClientID, msg.Force)
+	if err != nil {
+		return rt.sendError(msg.ClientID, err.Error())
+	}
+	rt.state = state
+	return rt.broadcastStatusLocked()
+}
+
+func (rt *runtime) handleRelease(msg protocol.ReleaseRequest) error {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	state, err := rt.applyReleaseLocked(msg.ClientID)
+	if err != nil {
+		return rt.sendError(msg.ClientID, err.Error())
+	}
+	rt.state = state
+	return rt.broadcastStatusLocked()
+}
+
+func (rt *runtime) handleAcquireConn(conn net.Conn, msg protocol.AcquireRequest) error {
+	defer conn.Close()
+	rt.mu.Lock()
+	state, err := rt.applyAcquireLocked(msg.ClientID, msg.Force)
+	if err == nil {
+		rt.state = state
+		err = rt.broadcastStatusLocked()
+	}
+	rt.mu.Unlock()
+	if err != nil {
+		return sessionError(conn, err.Error())
+	}
+	return json.NewEncoder(conn).Encode(protocol.StatusResponse{
+		Type:  protocol.MessageStatusResp,
+		OK:    true,
+		State: rt.snapshotStatus(),
+	})
+}
+
+func (rt *runtime) handleReleaseConn(conn net.Conn, msg protocol.ReleaseRequest) error {
+	defer conn.Close()
+	rt.mu.Lock()
+	state, err := rt.applyReleaseLocked(msg.ClientID)
+	if err == nil {
+		rt.state = state
+		err = rt.broadcastStatusLocked()
+	}
+	rt.mu.Unlock()
+	if err != nil {
+		return sessionError(conn, err.Error())
+	}
+	return json.NewEncoder(conn).Encode(protocol.StatusResponse{
+		Type:  protocol.MessageStatusResp,
+		OK:    true,
+		State: rt.snapshotStatus(),
+	})
+}
+
+func (rt *runtime) handleDetach(msg protocol.DetachRequest) error {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if _, ok := rt.state.Clients[msg.ClientID]; !ok {
+		return fmt.Errorf("unknown client")
+	}
+	if c, ok := rt.clients[msg.ClientID]; ok {
+		_ = c.conn.Close()
+		delete(rt.clients, msg.ClientID)
+	}
+	rt.state = control.DetachClient(rt.state, msg.ClientID)
+	return rt.broadcastStatusLocked()
+}
+
+func (rt *runtime) handleDetachConn(conn net.Conn, msg protocol.DetachRequest) error {
+	defer conn.Close()
+	if err := rt.handleDetach(msg); err != nil {
+		return sessionError(conn, err.Error())
+	}
+	return json.NewEncoder(conn).Encode(protocol.StatusResponse{
+		Type:  protocol.MessageStatusResp,
+		OK:    true,
+		State: rt.snapshotStatus(),
+	})
+}
+
+func (rt *runtime) detachClient(clientID string) {
+	rt.mu.Lock()
+	if c, ok := rt.clients[clientID]; ok {
+		_ = c.conn.Close()
+		delete(rt.clients, clientID)
+	}
+	rt.state = control.DetachClient(rt.state, clientID)
+	_ = rt.broadcastStatusLocked()
+	rt.mu.Unlock()
+}
+
+func (rt *runtime) capturePTY() {
+	buf := make([]byte, 16*1024)
+	for {
+		n, err := rt.ptmx.Read(buf)
+		if n > 0 {
+			chunk := append([]byte(nil), buf[:n]...)
+			rt.mu.Lock()
+			written, _ := rt.record.Write(chunk)
+			rt.state.BytesRecorded += int64(written)
+			_ = rt.writeMetadataLocked()
+			for _, client := range rt.clients {
+				_ = client.enc.Encode(protocol.OutputMessage{
+					Type:    protocol.MessageOutput,
+					Payload: chunk,
+				})
+			}
+			rt.mu.Unlock()
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func (rt *runtime) waitChild() {
+	_ = rt.cmd.Wait()
+	rt.mu.Lock()
+	now := time.Now()
+	rt.state.Running = false
+	rt.state.EndedAt = &now
+	_ = rt.writeMetadataLocked()
+	for _, client := range rt.clients {
+		_ = client.enc.Encode(protocol.StatusResponse{
+			Type:  protocol.MessageStatusResp,
+			OK:    true,
+			State: rt.snapshotStatusLocked(),
+		})
+		_ = client.conn.Close()
+	}
+	rt.mu.Unlock()
+	if rt.ln != nil {
+		_ = rt.ln.Close()
+	}
+	_ = os.Remove(rt.paths.SocketPath)
+}
+
+func (rt *runtime) snapshotStatus() protocol.Status {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.snapshotStatusLocked()
+}
+
+func (rt *runtime) snapshotStatusLocked() protocol.Status {
+	clients := make([]protocol.ClientStatus, 0, len(rt.state.Clients))
+	for _, client := range rt.state.Clients {
+		clients = append(clients, protocol.ClientStatus{
+			ID:         client.ID,
+			Role:       client.Role,
+			AttachedAt: client.AttachedAt,
+			Rows:       client.Rows,
+			Cols:       client.Cols,
+		})
+	}
+	return protocol.Status{
+		Name:               rt.state.Name,
+		Running:            rt.state.Running,
+		PID:                rt.state.PID,
+		ControllerClientID: rt.state.ControllerClientID,
+		LastControllerID:   rt.state.LastControllerID,
+		Clients:            clients,
+		Rows:               rt.state.Rows,
+		Cols:               rt.state.Cols,
+		RecordPath:         rt.state.RecordPath,
+		StartedAt:          rt.state.StartedAt,
+		EndedAt:            rt.state.EndedAt,
+		BytesRecorded:      rt.state.BytesRecorded,
+		Command:            rt.config.Command,
+	}
+}
+
+func (rt *runtime) sendError(clientID, msg string) error {
+	client, ok := rt.clients[clientID]
+	if !ok {
+		return nil
+	}
+	return client.enc.Encode(protocol.ErrorMessage{
+		Type:    protocol.MessageError,
+		Message: msg,
+	})
+}
+
+func (rt *runtime) applyAcquireLocked(clientID string, force bool) (control.SessionState, error) {
+	return control.Acquire(rt.state, clientID, force)
+}
+
+func (rt *runtime) applyReleaseLocked(clientID string) (control.SessionState, error) {
+	return control.Release(rt.state, clientID)
+}
+
+func (rt *runtime) broadcastStatusLocked() error {
+	state := rt.snapshotStatusLocked()
+	for _, client := range rt.clients {
+		if err := client.enc.Encode(protocol.StatusResponse{
+			Type:  protocol.MessageStatusResp,
+			OK:    true,
+			State: state,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (rt *runtime) writeMetadata() error {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.writeMetadataLocked()
+}
+
+func (rt *runtime) writeMetadataLocked() error {
+	return WriteMetadata(rt.paths.MetaPath, Metadata{
+		Name:          rt.state.Name,
+		PID:           rt.state.PID,
+		Running:       rt.state.Running,
+		SocketPath:    rt.paths.SocketPath,
+		RecordPath:    rt.paths.RecordPath,
+		StartedAt:     rt.state.StartedAt,
+		EndedAt:       rt.state.EndedAt,
+		Command:       rt.config.Command,
+		BytesRecorded: rt.state.BytesRecorded,
+	})
+}
+
+func (rt *runtime) isRunning() bool {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.state.Running
+}
+
+func (rt *runtime) cleanup() {
+	if rt.ptmx != nil {
+		_ = rt.ptmx.Close()
+	}
+	if rt.record != nil {
+		_ = rt.record.Close()
+	}
+}
+
+func sessionError(conn net.Conn, msg string) error {
+	return json.NewEncoder(conn).Encode(protocol.ErrorMessage{
+		Type:    protocol.MessageError,
+		Message: msg,
+	})
+}
+
+func SpawnDaemon(binary string, cfg Config) error {
+	paths, err := ResolvePaths(cfg.Name)
+	if err != nil {
+		return err
+	}
+	if err := EnsureDir(paths.SessionDir); err != nil {
+		return err
+	}
+
+	args := []string{"daemon", cfg.Name}
+	if len(cfg.Command) > 0 {
+		args = append(args, "--")
+		args = append(args, cfg.Command...)
+	}
+
+	cmd := exec.Command(binary, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Stdin = nil
+
+	logPath := filepath.Join(paths.SessionDir, "daemon.log")
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	cmd.Stdout = logFile
+	cmd.Stderr = logFile
+
+	return cmd.Start()
+}

@@ -1,0 +1,69 @@
+package app
+
+import (
+	"fmt"
+	"os"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/esar/tools/go/ptyshare/internal/session"
+)
+
+func newKillCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "kill <session>",
+		Short: "Stop a session",
+		Args:  requireSessionArg,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			sessionName := args[0]
+			paths, err := session.ResolvePaths(sessionName)
+			if err != nil {
+				return err
+			}
+			meta, err := session.ReadMetadata(paths.MetaPath)
+			if err != nil {
+				return err
+			}
+			proc, err := os.FindProcess(meta.PID)
+			if err != nil {
+				return err
+			}
+			if err := proc.Signal(syscall.SIGTERM); err != nil {
+				return err
+			}
+			if waitForStopped(paths, sessionName, 3*time.Second) {
+				_, err := fmt.Fprintf(cmd.OutOrStdout(), "session %q stopped\n", sessionName)
+				return err
+			}
+			if err := proc.Signal(syscall.SIGKILL); err != nil {
+				return err
+			}
+			if waitForStopped(paths, sessionName, 2*time.Second) {
+				_, err := fmt.Fprintf(cmd.OutOrStdout(), "session %q killed\n", sessionName)
+				return err
+			}
+			return fmt.Errorf("session %q is still running after kill attempt", sessionName)
+		},
+	}
+}
+
+func waitForStopped(paths session.Paths, sessionName string, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if state, err := session.QueryStatus(paths, sessionName); err == nil {
+			if !state.Running {
+				return true
+			}
+		} else if meta, err := session.ReadMetadata(paths.MetaPath); err == nil {
+			if !meta.Running {
+				return true
+			}
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}

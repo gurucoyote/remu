@@ -1,0 +1,72 @@
+# ptyshare
+
+`ptyshare` is an early Go prototype for a shared PTY/session tool.
+
+Current goals:
+
+- one PTY-backed shell or command per session
+- one controller, many viewers
+- explicit acquire/release semantics
+- durable raw-stream recording and later replay
+- zero-config defaults
+
+Stable repo-local binary:
+
+```sh
+/root/esar/tools/go/bin/ptyshare
+```
+
+Build it with:
+
+```sh
+/root/esar/scripts/build-ptyshare.sh
+```
+
+Current CLI workflow:
+
+```sh
+/root/esar/tools/go/bin/ptyshare new shared
+/root/esar/tools/go/bin/ptyshare attach shared
+/root/esar/tools/go/bin/ptyshare control shared
+/root/esar/tools/go/bin/ptyshare detach shared
+/root/esar/tools/go/bin/ptyshare release shared
+/root/esar/tools/go/bin/ptyshare current
+```
+
+In the normal two-party case, `control` promotes the sole viewer to controller and `release` drops the current controller without requiring client IDs.
+
+Current interactive controls while attached:
+
+- `Ctrl-\` detach
+- `Ctrl-]` force-take control
+- `Ctrl-/` release control
+
+This is still a Gate 1 prototype. The session runtime is real enough for local same-user experimentation, but the protocol and UX are still evolving.
+
+Example setup:
+
+```sh
+# terminal 1
+/root/esar/tools/go/bin/ptyshare new shared
+
+# terminal 2
+/root/esar/tools/go/bin/ptyshare attach shared
+
+# hand control to the other attached side
+/root/esar/tools/go/bin/ptyshare control shared
+
+# detach the sole viewer from another shell
+/root/esar/tools/go/bin/ptyshare detach shared
+
+# release control so nobody owns input
+/root/esar/tools/go/bin/ptyshare release shared
+
+# from inside the shared shell, print the current session name
+/root/esar/tools/go/bin/ptyshare current
+
+# inspect or replay later
+/root/esar/tools/go/bin/ptyshare status shared
+/root/esar/tools/go/bin/ptyshare replay shared
+```
+
+Inside the shared shell, `PTYSHARE_SESSION` is also set, so prompt integration is possible if desired.
