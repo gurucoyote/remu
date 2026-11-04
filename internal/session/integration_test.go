@@ -187,7 +187,7 @@ func TestIntegrationNonReadingViewerDoesNotStallController(t *testing.T) {
 		return state.ControllerClientID == "c1" && len(state.Clients) == 2
 	})
 
-	donePath := filepath.Join(t.TempDir(), "controller-done.txt")
+	donePath := filepath.Join(tempDir(t), "controller-done.txt")
 	cmd := "i=0; while [ $i -lt 4000 ]; do printf 'viewer-backpressure-line-%04d\\n' \"$i\"; i=$((i+1)); done; printf 'done\\n' > " + shellQuote(donePath) + "\n"
 	if err := c1.sendInput(cmd); err != nil {
 		t.Fatalf("sendInput output burst: %v", err)
@@ -230,8 +230,8 @@ func TestIntegrationResizeUpdatesPTYScreenAndMetadata(t *testing.T) {
 	setTempCacheHome(t)
 	requireCommand(t, "python3")
 
-	sizePath := filepath.Join(t.TempDir(), "resize-size.txt")
-	donePath := filepath.Join(t.TempDir(), "resize-done.txt")
+	sizePath := filepath.Join(tempDir(t), "resize-size.txt")
+	donePath := filepath.Join(tempDir(t), "resize-done.txt")
 	td := startTestDaemon(t, uniqueTestSessionName("resize-shell-int"), []string{"/bin/sh"}, true)
 
 	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
@@ -285,7 +285,7 @@ func TestIntegrationResizeUpdatesPTYScreenAndMetadata(t *testing.T) {
 func TestIntegrationStartupSizeSeedsPTYAndScreen(t *testing.T) {
 	setTempCacheHome(t)
 
-	sizePath := filepath.Join(t.TempDir(), "stty-size.txt")
+	sizePath := filepath.Join(tempDir(t), "stty-size.txt")
 	td := startSizedTestDaemon(t, uniqueTestSessionName("startup-size-int"), []string{"/bin/sh", "-c", "stty size > " + shellQuote(sizePath) + "; sleep 5"}, true, 37, 111)
 	defer td.stop(t)
 
@@ -338,7 +338,7 @@ func TestIntegrationTerminalQueriesDoNotLeakToClients(t *testing.T) {
 func TestIntegrationCursorPositionQueryIsAnsweredWithoutAttachedClients(t *testing.T) {
 	setTempCacheHome(t)
 
-	replyPath := filepath.Join(t.TempDir(), "cursor-query.reply")
+	replyPath := filepath.Join(tempDir(t), "cursor-query.reply")
 	command := []string{
 		"/bin/sh",
 		"-c",
@@ -365,7 +365,7 @@ func TestIntegrationCursorPositionQueryIsAnsweredWithoutAttachedClients(t *testi
 func TestIntegrationDAAndColorQueriesAreAnsweredWithoutAttachedClients(t *testing.T) {
 	setTempCacheHome(t)
 
-	replyPath := filepath.Join(t.TempDir(), "terminal-queries.reply")
+	replyPath := filepath.Join(tempDir(t), "terminal-queries.reply")
 	command := []string{
 		"/bin/sh",
 		"-c",
@@ -399,7 +399,7 @@ func TestIntegrationQueryScreenTracksUnattendedBusyboxVi(t *testing.T) {
 	setTempCacheHome(t)
 	requireCommand(t, "vi")
 
-	filePath := filepath.Join(t.TempDir(), "busybox-vi-unattended.txt")
+	filePath := filepath.Join(tempDir(t), "busybox-vi-unattended.txt")
 	content := "alpha\nbeta\ngamma\n"
 	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -419,7 +419,7 @@ func TestIntegrationQueryScreenTracksUnattendedVim(t *testing.T) {
 	setTempCacheHome(t)
 	requireCommand(t, "vim")
 
-	filePath := filepath.Join(t.TempDir(), "vim-unattended.txt")
+	filePath := filepath.Join(tempDir(t), "vim-unattended.txt")
 	content := "vim unattended\nsecond line\n"
 	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -483,8 +483,8 @@ func TestIntegrationQueryScreenTracksLess(t *testing.T) {
 	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
 	defer c1.close()
 
-	filePath := filepath.Join(t.TempDir(), "less-screen.txt")
-	donePath := filepath.Join(t.TempDir(), "less-done.txt")
+	filePath := filepath.Join(tempDir(t), "less-screen.txt")
+	donePath := filepath.Join(tempDir(t), "less-done.txt")
 	content := "less line one\nless line two\nless line three\n"
 	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -518,8 +518,8 @@ func TestIntegrationQueryScreenTracksVimStartupAndQuit(t *testing.T) {
 	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
 	defer c1.close()
 
-	filePath := filepath.Join(t.TempDir(), "vim-screen.txt")
-	donePath := filepath.Join(t.TempDir(), "vim-done.txt")
+	filePath := filepath.Join(tempDir(t), "vim-screen.txt")
+	donePath := filepath.Join(tempDir(t), "vim-done.txt")
 	content := "vim screen probe\nsecond line\n"
 	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -553,8 +553,8 @@ func TestIntegrationQueryScreenTracksVimCursorMovement(t *testing.T) {
 	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
 	defer c1.close()
 
-	filePath := filepath.Join(t.TempDir(), "vim-cursor.txt")
-	donePath := filepath.Join(t.TempDir(), "vim-cursor-done.txt")
+	filePath := filepath.Join(tempDir(t), "vim-cursor.txt")
+	donePath := filepath.Join(tempDir(t), "vim-cursor-done.txt")
 	content := "first line\nsecond line\nthird line\n"
 	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -601,8 +601,8 @@ func TestIntegrationQueryScreenTracksVimCommandLinePrompt(t *testing.T) {
 	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
 	defer c1.close()
 
-	filePath := filepath.Join(t.TempDir(), "vim-cmdline.txt")
-	donePath := filepath.Join(t.TempDir(), "vim-cmdline-done.txt")
+	filePath := filepath.Join(tempDir(t), "vim-cmdline.txt")
+	donePath := filepath.Join(tempDir(t), "vim-cmdline-done.txt")
 	content := "alpha\nbeta\n"
 	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -649,8 +649,8 @@ func TestIntegrationQueryScreenTracksVimCommandLinePromptAfterLiveResize(t *test
 	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
 	defer c1.close()
 
-	filePath := filepath.Join(t.TempDir(), "vim-resize-cmdline.txt")
-	donePath := filepath.Join(t.TempDir(), "vim-resize-cmdline-done.txt")
+	filePath := filepath.Join(tempDir(t), "vim-resize-cmdline.txt")
+	donePath := filepath.Join(tempDir(t), "vim-resize-cmdline-done.txt")
 	content := "alpha\nbeta\n"
 	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -707,8 +707,8 @@ func TestIntegrationQueryScreenClearsVimCommandLinePromptOnEscape(t *testing.T) 
 	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
 	defer c1.close()
 
-	filePath := filepath.Join(t.TempDir(), "vim-cmdline-clear.txt")
-	donePath := filepath.Join(t.TempDir(), "vim-cmdline-clear-done.txt")
+	filePath := filepath.Join(tempDir(t), "vim-cmdline-clear.txt")
+	donePath := filepath.Join(tempDir(t), "vim-cmdline-clear-done.txt")
 	content := "alpha\nbeta\n"
 	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -760,8 +760,8 @@ func TestIntegrationQueryScreenClearsVimCommandLinePromptAfterLiveResize(t *test
 	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
 	defer c1.close()
 
-	filePath := filepath.Join(t.TempDir(), "vim-cmdline-clear-resize.txt")
-	donePath := filepath.Join(t.TempDir(), "vim-cmdline-clear-resize-done.txt")
+	filePath := filepath.Join(tempDir(t), "vim-cmdline-clear-resize.txt")
+	donePath := filepath.Join(tempDir(t), "vim-cmdline-clear-resize-done.txt")
 	content := "alpha\nbeta\n"
 	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -828,8 +828,8 @@ func TestIntegrationQueryScreenTracksVimInsertModeRedraw(t *testing.T) {
 	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
 	defer c1.close()
 
-	filePath := filepath.Join(t.TempDir(), "vim-insert.txt")
-	donePath := filepath.Join(t.TempDir(), "vim-insert-done.txt")
+	filePath := filepath.Join(tempDir(t), "vim-insert.txt")
+	donePath := filepath.Join(tempDir(t), "vim-insert-done.txt")
 	content := "alpha\nbeta\n"
 	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -884,8 +884,8 @@ func TestIntegrationQueryScreenTracksVimSearchPromptAndJump(t *testing.T) {
 	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
 	defer c1.close()
 
-	filePath := filepath.Join(t.TempDir(), "vim-search.txt")
-	donePath := filepath.Join(t.TempDir(), "vim-search-done.txt")
+	filePath := filepath.Join(tempDir(t), "vim-search.txt")
+	donePath := filepath.Join(tempDir(t), "vim-search-done.txt")
 	content := "alpha\nbeta target\ncharlie\n"
 	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -943,8 +943,8 @@ func TestIntegrationQueryScreenClearsVimSearchPromptOnEscape(t *testing.T) {
 	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
 	defer c1.close()
 
-	filePath := filepath.Join(t.TempDir(), "vim-search-clear.txt")
-	donePath := filepath.Join(t.TempDir(), "vim-search-clear-done.txt")
+	filePath := filepath.Join(tempDir(t), "vim-search-clear.txt")
+	donePath := filepath.Join(tempDir(t), "vim-search-clear-done.txt")
 	content := "alpha\nbeta target\ncharlie\n"
 	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -996,8 +996,8 @@ func TestIntegrationQueryScreenClearsVimSearchPromptAfterLiveResize(t *testing.T
 	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
 	defer c1.close()
 
-	filePath := filepath.Join(t.TempDir(), "vim-search-clear-resize.txt")
-	donePath := filepath.Join(t.TempDir(), "vim-search-clear-resize-done.txt")
+	filePath := filepath.Join(tempDir(t), "vim-search-clear-resize.txt")
+	donePath := filepath.Join(tempDir(t), "vim-search-clear-resize-done.txt")
 	content := "alpha\nbeta target\ncharlie\n"
 	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -1065,7 +1065,7 @@ func TestIntegrationQueryScreenTracksBusyboxViEditFlow(t *testing.T) {
 	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
 	defer c1.close()
 
-	filePath := filepath.Join(t.TempDir(), "vi-edit.txt")
+	filePath := filepath.Join(tempDir(t), "vi-edit.txt")
 	initial := "alpha\nbeta\n"
 	if err := os.WriteFile(filePath, []byte(initial), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -1098,9 +1098,40 @@ func TestIntegrationQueryScreenTracksBusyboxViEditFlow(t *testing.T) {
 	}
 }
 
+// shortTempRoot keeps the test cache root short enough for the Unix socket
+// paths built under it. Test session sockets append
+// "cache/ptyshare/sessions/<name>/control.sock" to the root, and Unix socket
+// paths are limited to roughly 107 bytes, so a deep TMPDIR would make every
+// daemon start fail with a path-length error.
+func shortTempRoot() string {
+	const maxRootLen = 24
+	if len(os.TempDir()) <= maxRootLen {
+		return os.TempDir()
+	}
+	if info, err := os.Stat("/tmp"); err == nil && info.IsDir() {
+		return "/tmp"
+	}
+	return os.TempDir()
+}
+
+// tempDir gives fixtures a short path for the same reason as shortTempRoot:
+// the path is typed into the shared shell and would otherwise wrap across
+// screen lines in TUI tests.
+func tempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp(shortTempRoot(), "psit-fx-")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = os.RemoveAll(dir)
+	})
+	return dir
+}
+
 func setTempCacheHome(t *testing.T) {
 	t.Helper()
-	base, err := os.MkdirTemp("", "psit-")
+	base, err := os.MkdirTemp(shortTempRoot(), "psit-")
 	if err != nil {
 		t.Fatalf("MkdirTemp: %v", err)
 	}
