@@ -159,4 +159,5 @@ Current TUI limitation:
 - cursor-position queries (`CSI 6n`) are only answered centrally when no terminal clients are attached; with live attached clients they are still left alone so `ptyshare` does not interfere with interactive shell editing
 - passive viewer rendering is still rough because that model is not yet a full terminal review engine and is still being hardened for real TUIs
 - `screen` and `screen --watch` are the first practical consumers of that sidecar model
+- session sockets live under `XDG_CACHE_HOME`; a deep cache path plus a long session name exceeds the Unix socket path limit and fails at startup with a timeout error rather than a clear message
 - the next major technical boundary is terminal query/response behavior for TUIs that probe the terminal more deeply, especially cursor-position queries; `ptyshare` still models output far more than it emulates a full terminal
