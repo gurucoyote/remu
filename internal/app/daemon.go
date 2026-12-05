@@ -8,6 +8,7 @@ import (
 
 func newDaemonCmd() *cobra.Command {
 	var noPrompt bool
+	var hold bool
 	var rows int
 	var cols int
 
@@ -23,10 +24,12 @@ func newDaemonCmd() *cobra.Command {
 				NoPrompt: noPrompt,
 				Rows:     rows,
 				Cols:     cols,
+				Hold:     hold,
 			})
 		},
 	}
 	cmd.Flags().BoolVar(&noPrompt, "no-prompt", false, "disable automatic prompt marker injection")
+	cmd.Flags().BoolVar(&hold, "hold", false, "keep the daemon alive after the child exits")
 	cmd.Flags().IntVar(&rows, "rows", 0, "initial terminal rows")
 	cmd.Flags().IntVar(&cols, "cols", 0, "initial terminal cols")
 	return cmd

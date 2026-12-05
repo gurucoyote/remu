@@ -37,6 +37,8 @@ type SessionState struct {
 	BytesRecorded      int64
 	// ExitCode is set once the child process has been reaped.
 	ExitCode *int
+	// Held is true when the child ended but the session stays alive on purpose.
+	Held bool
 }
 
 func NewSessionState(name string) SessionState {

@@ -176,6 +176,10 @@ Alle drei Punkte sind umgesetzt: Warten (remu-s1o, 7d2392a), Aufzeichnung mit
 Zeitstempeln, Resize und Exit-Code (remu-a6e, 0a17906) und der Screen mit
 Attributen und JSON-Schema (remu-anv, Schema in `planning/screen-json-v1.md`).
 
+Aus der Liste vom 05.12.2026 abends sind die ersten drei Stufen umgesetzt:
+maschinenlesbare Statusausgaben (remu-d49), Schirmvergleich mit `diff` und
+`wait --changed` (remu-1p1) und der Haltemodus `start --hold` (remu-c6l).
+
 ## Namenskandidaten (Bazaarat-Deck, 05.12.2026)
 
 Gelesen aus `/root/bzcs/src/routes/_cards.csv`.

@@ -132,6 +132,19 @@ socket that will never appear; `bin/remu rm <session>` removes such a session.
 For a one-shot child, use `start` only if you want its output recorded, and
 read it afterwards with `replay`.
 
+Own flags go before the session name, because parsing stops there. `--hold` is
+such an own flag:
+
+```sh
+bin/remu start --hold probe -- /bin/sh -c 'echo done; exit 7'
+```
+
+A held session keeps its last screen, its exit code and its recording after the
+child ends: `status` reports `held`, `screen`, `screen --json` and `attach` show
+the frozen screen, `attach` stays read-only with a message, and `send` refuses
+with the same explanation. `kill` stops a held session by signalling the
+daemon, after that it is a normal stopped session and `rm` can remove it.
+
 ## Attached controls
 
 - `Ctrl-G c` force-take control
@@ -154,6 +167,9 @@ works without client ids. If a viewer takes control temporarily, a later
   a stopped one from the event file at the geometry that was in force for each
   stretch; recordings that predate the event file fall back to `stream.rec`
 - `status` and `session.json` carry `exit_code` once the child has ended
+- `start --hold` keeps the session after the child exits: `status` says `held`,
+  the screen stays readable through the daemon, input is refused with the exit
+  code named, and `kill` ends it
 - `status`, `list` and `current` print readable text by default; `--json` gives
   the versioned schema from `planning/agent-json-v1.md`
 - `screen --watch <session>` redraws until the session stops or you interrupt;

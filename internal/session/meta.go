@@ -26,6 +26,9 @@ type Metadata struct {
 	// Held marks a session whose child ended but whose daemon stays alive on
 	// purpose (`start --hold`), keeping the last screen readable.
 	Held bool `json:"held,omitempty"`
+	// DaemonPID is the process that owns the socket. PID is the child, which is
+	// dead in a held session, so kill needs the daemon's own pid.
+	DaemonPID int `json:"daemon_pid,omitempty"`
 }
 
 func EnsureDir(path string) error {

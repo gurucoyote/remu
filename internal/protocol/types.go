@@ -243,4 +243,6 @@ type Status struct {
 	BytesRecorded      int64          `json:"bytes_recorded"`
 	Command            []string       `json:"command,omitempty"`
 	ExitCode           *int           `json:"exit_code,omitempty"`
+	// Held marks a session whose child exited while the daemon stays alive.
+	Held bool `json:"held,omitempty"`
 }

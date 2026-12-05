@@ -184,7 +184,7 @@ func waitForCondition(paths session.Paths, sessionName string, cond waitConditio
 
 		switch cond.kind {
 		case "exit":
-			if !state.Running {
+			if !state.Running || (state.Held && state.ExitCode != nil) {
 				if state.ExitCode == nil {
 					return waitResult{}, fmt.Errorf("%w: session %q ended without a recorded exit code", session.ErrSessionNotRunning, sessionName)
 				}
@@ -276,6 +276,7 @@ func probeStatus(paths session.Paths, sessionName string) (protocol.Status, erro
 	return protocol.Status{
 		Name:          meta.Name,
 		Running:       meta.Running,
+		Held:          meta.Held,
 		BytesRecorded: meta.BytesRecorded,
 		ExitCode:      meta.ExitCode,
 	}, nil

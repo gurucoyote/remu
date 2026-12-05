@@ -12,11 +12,15 @@ import (
 
 func newStartCmd() *cobra.Command {
 	var noPrompt bool
+	var hold bool
 
 	cmd := &cobra.Command{
 		Use:   "start <session> [cmd...]",
 		Short: "Create a detached session",
-		Args:  requireSessionArg,
+		Long: "Starts a detached session. Without --hold the session ends when the child\n" +
+			"exits; with --hold the daemon keeps the last screen, the exit code and the\n" +
+			"recording readable until `remu kill` stops it.",
+		Args: requireSessionArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			rows, cols := startupSize(0, 0)
 			paths, err := session.ResolvePaths(args[0])
@@ -38,6 +42,7 @@ func newStartCmd() *cobra.Command {
 				NoPrompt: noPrompt,
 				Rows:     rows,
 				Cols:     cols,
+				Hold:     hold,
 			}); err != nil {
 				return err
 			}
@@ -50,6 +55,7 @@ func newStartCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&noPrompt, "no-prompt", false, "disable automatic prompt marker injection")
+	cmd.Flags().BoolVar(&hold, "hold", false, "keep the session after the child exits")
 	// Everything after the session name belongs to the child command, so
 	// remu start demo bash -lc 'echo hi' passes -lc through instead of
 	// letting cobra reject it as an unknown flag.

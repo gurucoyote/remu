@@ -28,6 +28,16 @@ func (e *ControllerConflictError) Unwrap() error {
 	return ErrControllerConflict
 }
 
+// StoppedError carries the daemon's own reason for refusing input while still
+// matching ErrSessionNotRunning, so the exit code stays 3 and the message stays
+// readable.
+type StoppedError struct {
+	Message string
+}
+
+func (e *StoppedError) Error() string { return e.Message }
+func (e *StoppedError) Unwrap() error { return ErrSessionNotRunning }
+
 // SendInput writes payload into the session's PTY input without attaching.
 // It never takes control of the session.
 func SendInput(paths Paths, sessionName string, payload []byte, force bool) (int, error) {
@@ -63,6 +73,11 @@ func SendInput(paths Paths, sessionName string, payload []byte, force bool) (int
 	if resp.Type == protocol.MessageError {
 		switch resp.Code {
 		case protocol.CodeSessionStopped:
+			// The daemon knows why it refuses (a held session names the exit
+			// code); keep that sentence instead of a generic one.
+			if resp.Message != "" {
+				return 0, &StoppedError{Message: resp.Message}
+			}
 			return 0, fmt.Errorf("%w: %s", ErrSessionNotRunning, sessionName)
 		case protocol.CodeControllerConflict:
 			return 0, &ControllerConflictError{Session: sessionName, Controller: resp.Message}

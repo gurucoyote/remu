@@ -1,12 +1,14 @@
 package session
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -27,6 +29,9 @@ type Config struct {
 	NoPrompt bool
 	Rows     int
 	Cols     int
+	// Hold keeps the daemon alive after the child exits, so the last screen
+	// stays readable and the session can still be attached and inspected.
+	Hold bool
 }
 
 type clientConn struct {
@@ -90,7 +95,37 @@ func RunDaemon(cfg Config) error {
 	}
 	defer rt.cleanup()
 
+	// A held session outlives its child, so the daemon needs its own way out:
+	// on SIGTERM/SIGINT it marks the session stopped, removes the socket and
+	// lets serve return, instead of dying and leaving a socket behind.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		rt.shutdown()
+	}()
+
 	return rt.serve()
+}
+
+// shutdown ends the daemon from the outside: running false, socket removed,
+// PTY closed so a still running child gets its hangup.
+func (rt *runtime) shutdown() {
+	rt.mu.Lock()
+	rt.state.Running = false
+	meta := rt.metadataLocked()
+	ln := rt.ln
+	ptmx := rt.ptmx
+	rt.mu.Unlock()
+
+	_ = WriteMetadata(rt.paths.MetaPath, meta)
+	if ln != nil {
+		_ = ln.Close()
+	}
+	_ = os.Remove(rt.paths.SocketPath)
+	if ptmx != nil {
+		_ = ptmx.Close()
+	}
 }
 
 func (rt *runtime) startCommand() error {
@@ -399,7 +434,12 @@ func (rt *runtime) handleAttachConn(conn net.Conn, dec *json.Decoder, req protoc
 
 	rt.mu.Lock()
 	rt.state = control.AttachClient(rt.state, client)
-	if req.WantControl {
+	if rt.state.Held {
+		// Nothing to control any more: the screen is frozen, so say why.
+		if attachMessage == "" {
+			attachMessage = heldMessage(rt.state.ExitCode)
+		}
+	} else if req.WantControl {
 		nextState, err := rt.applyAcquireLocked(req.ClientID, req.Force)
 		if err == nil {
 			rt.state = nextState
@@ -499,7 +539,12 @@ func (rt *runtime) handleAttachConn(conn net.Conn, dec *json.Decoder, req protoc
 func (rt *runtime) handleInput(msg protocol.InputMessage) error {
 	rt.mu.Lock()
 	controllerID := rt.state.ControllerClientID
+	held := rt.state.Held
+	exitCode := rt.state.ExitCode
 	rt.mu.Unlock()
+	if held {
+		return rt.sendError(msg.ClientID, heldMessage(exitCode))
+	}
 	if controllerID != msg.ClientID {
 		return nil
 	}
@@ -507,8 +552,23 @@ func (rt *runtime) handleInput(msg protocol.InputMessage) error {
 	return err
 }
 
+// heldMessage explains a held session in one sentence: why input does nothing
+// and how to get out.
+func heldMessage(exitCode *int) string {
+	if exitCode != nil {
+		return fmt.Sprintf("session is held: the child exited with %d; press ctrl-] to detach or run remu kill", *exitCode)
+	}
+	return "session is held: the child has exited; press ctrl-] to detach or run remu kill"
+}
+
 func (rt *runtime) handleResize(msg protocol.ResizeMessage) error {
 	rt.mu.Lock()
+	if rt.state.Held {
+		// The child is gone; resizing would only invent a geometry nobody
+		// renders.
+		rt.mu.Unlock()
+		return nil
+	}
 	if rt.state.ControllerClientID != msg.ClientID {
 		rt.mu.Unlock()
 		return nil
@@ -548,10 +608,15 @@ func (rt *runtime) handleSendConn(conn net.Conn, req protocol.SendRequest) error
 
 	rt.mu.Lock()
 	running := rt.state.Running
+	held := rt.state.Held
+	exitCode := rt.state.ExitCode
 	controllerID := rt.state.ControllerClientID
 	ptmx := rt.ptmx
 	rt.mu.Unlock()
 
+	if held {
+		return sessionErrorCode(conn, protocol.CodeSessionStopped, heldMessage(exitCode))
+	}
 	if !running || ptmx == nil {
 		return sessionErrorCode(conn, protocol.CodeSessionStopped, "session is not running")
 	}
@@ -789,8 +854,41 @@ func (rt *runtime) waitChild() {
 	if rt.cmd.ProcessState != nil {
 		exitCode = rt.cmd.ProcessState.ExitCode()
 	}
+
 	rt.mu.Lock()
 	now := time.Now()
+	rt.state.EndedAt = &now
+	rt.state.ExitCode = &exitCode
+	if rt.config.Hold {
+		// Hold keeps the session: Running stays true so the socket stays open,
+		// Held marks that only the frozen screen is left. Clients keep their
+		// attachment and get the new status.
+		rt.state.Held = true
+		meta := rt.metadataLocked()
+		status := rt.snapshotStatusLocked()
+		clients := make([]*clientConn, 0, len(rt.clients))
+		for _, client := range rt.clients {
+			clients = append(clients, client)
+		}
+		rt.mu.Unlock()
+		_ = WriteMetadata(rt.paths.MetaPath, meta)
+		rt.writeEvent(stream.RecordEvent{
+			Type:      stream.EventExit,
+			Timestamp: time.Now(),
+			Code:      &exitCode,
+		})
+		for _, client := range clients {
+			if !client.trySend(protocol.StatusResponse{
+				Type:  protocol.MessageStatusResp,
+				OK:    true,
+				State: status,
+			}) {
+				go rt.detachClient(client.id)
+			}
+		}
+		return
+	}
+
 	rt.state.Running = false
 	rt.state.EndedAt = &now
 	rt.state.ExitCode = &exitCode
@@ -855,6 +953,7 @@ func (rt *runtime) snapshotStatusLocked() protocol.Status {
 		BytesRecorded:      rt.state.BytesRecorded,
 		Command:            rt.config.Command,
 		ExitCode:           rt.state.ExitCode,
+		Held:               rt.state.Held,
 	}
 }
 
@@ -951,6 +1050,8 @@ func (rt *runtime) metadataLocked() Metadata {
 		NoPrompt:      rt.config.NoPrompt,
 		BytesRecorded: rt.state.BytesRecorded,
 		ExitCode:      rt.state.ExitCode,
+		Held:          rt.state.Held,
+		DaemonPID:     os.Getpid(),
 	}
 }
 
@@ -1080,6 +1181,9 @@ func SpawnDaemon(binary string, cfg Config) error {
 	args := []string{"daemon", cfg.Name}
 	if cfg.NoPrompt {
 		args = append(args, "--no-prompt")
+	}
+	if cfg.Hold {
+		args = append(args, "--hold")
 	}
 	if cfg.Rows > 0 {
 		args = append(args, "--rows", fmt.Sprintf("%d", cfg.Rows))

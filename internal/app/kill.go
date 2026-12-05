@@ -58,7 +58,14 @@ func killOneSession(cmd *cobra.Command, sessionName string) error {
 	if err != nil {
 		return err
 	}
-	proc, err := os.FindProcess(meta.PID)
+	// Normally the child carries the session: stopping it ends the daemon. In a
+	// held session the child is already gone, so the daemon itself is the
+	// target.
+	targetPID := meta.PID
+	if meta.Held && meta.DaemonPID > 0 {
+		targetPID = meta.DaemonPID
+	}
+	proc, err := os.FindProcess(targetPID)
 	if err != nil {
 		return err
 	}
