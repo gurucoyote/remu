@@ -61,6 +61,8 @@ bin/remu send agent-demo --key enter
 bin/remu wait agent-demo --text hallo --timeout 5s
 bin/remu screen agent-demo
 bin/remu status agent-demo
+bin/remu status agent-demo --json
+bin/remu list --json
 bin/remu kill agent-demo
 bin/remu rm agent-demo
 ```
@@ -152,6 +154,8 @@ works without client ids. If a viewer takes control temporarily, a later
   a stopped one from the event file at the geometry that was in force for each
   stretch; recordings that predate the event file fall back to `stream.rec`
 - `status` and `session.json` carry `exit_code` once the child has ended
+- `status`, `list` and `current` print readable text by default; `--json` gives
+  the versioned schema from `planning/agent-json-v1.md`
 - `screen --watch <session>` redraws until the session stops or you interrupt;
   do not use it as a long-running background watch with a screen reader
 - `screen-line`, `screen-word`, `screen-search <query> [session]` read the

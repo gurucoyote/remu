@@ -23,6 +23,9 @@ type Metadata struct {
 	NoPrompt      bool       `json:"no_prompt,omitempty"`
 	BytesRecorded int64      `json:"bytes_recorded"`
 	ExitCode      *int       `json:"exit_code,omitempty"`
+	// Held marks a session whose child ended but whose daemon stays alive on
+	// purpose (`start --hold`), keeping the last screen readable.
+	Held bool `json:"held,omitempty"`
 }
 
 func EnsureDir(path string) error {

@@ -1,0 +1,50 @@
+# Agent JSON, version 1
+
+Everything an agent queries is available as JSON with an explicit `version`.
+Consumers must check the version and ignore fields they do not know. The screen
+schema has its own document: `planning/screen-json-v1.md`.
+
+## status --json
+
+One object:
+
+- `version` (number, `1`).
+- `session` (string).
+- `running` (bool): the daemon answers right now.
+- `held` (bool, optional): the child ended, the session is kept alive on
+  purpose (`start --hold`).
+- `pid` (number): daemon process id.
+- `rows`, `cols` (number): screen geometry.
+- `controller` (string, optional): client that owns input right now.
+- `clients` (array of strings, optional): attached client ids.
+- `command` (array, optional): the child's argv.
+- `started_at` (timestamp).
+- `ended_at` (timestamp, optional).
+- `exit_code` (number, optional): the child's exit status, negative when it
+  died from a signal.
+- `bytes_recorded` (number): bytes in `stream.rec`.
+- `record_path` (string): absolute path of the raw recording.
+
+## list --json
+
+`{"version": 1, "sessions": [...status objects...]}`, sorted by name. The
+sessions were last seen in `session.json`; a session whose daemon is gone still
+appears with `running: false`.
+
+## current --json
+
+`{"version": 1, "session": "name"}` for the session the shell is running in
+(`REMU_SESSION`). Without a session the command fails with exit code 1.
+
+## Text output
+
+`status` without `--json` prints one line, one fact after the other:
+
+    demo: running, pid 4242, 80x24, controller c1, 2 attached, 1.5 KB
+    alt: stopped, pid 0, 40x10, exit code 7, ended 2026-12-05 22:00:00, 999 B
+    keep: held, pid 99, 80x24, child exited with 0, 2.0 KB
+
+`list` without `--json` keeps its tab separated lines
+(`name<TAB>state<TAB>pid=<n><TAB>bytes=<n>`). `current` prints the bare name.
+
+Sizes are decimal (KB, MB, GB) with one decimal, not raw byte counts.

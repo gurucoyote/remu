@@ -199,6 +199,35 @@ type ClientStatus struct {
 	Cols       int       `json:"cols"`
 }
 
+// SessionInfoVersion is the schema version of SessionInfo and SessionList.
+const SessionInfoVersion = 1
+
+// SessionInfo is the versioned session summary that `status --json`,
+// `list --json` and `current --json` print. Schema: planning/agent-json-v1.md.
+type SessionInfo struct {
+	Version       int        `json:"version"`
+	Session       string     `json:"session"`
+	Running       bool       `json:"running"`
+	Held          bool       `json:"held,omitempty"`
+	PID           int        `json:"pid"`
+	Rows          int        `json:"rows"`
+	Cols          int        `json:"cols"`
+	Controller    string     `json:"controller,omitempty"`
+	Clients       []string   `json:"clients,omitempty"`
+	Command       []string   `json:"command,omitempty"`
+	StartedAt     time.Time  `json:"started_at"`
+	EndedAt       *time.Time `json:"ended_at,omitempty"`
+	ExitCode      *int       `json:"exit_code,omitempty"`
+	BytesRecorded int64      `json:"bytes_recorded"`
+	RecordPath    string     `json:"record_path,omitempty"`
+}
+
+// SessionList is what `list --json` prints.
+type SessionList struct {
+	Version  int           `json:"version"`
+	Sessions []SessionInfo `json:"sessions"`
+}
+
 type Status struct {
 	Name               string         `json:"name"`
 	Running            bool           `json:"running"`
