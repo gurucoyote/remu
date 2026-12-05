@@ -172,9 +172,9 @@ Folgerungen:
   Socket zu halten (remu-5c7, 64259d6).
 - README auf `bin/remu`, `start`, `send`, Exit-Codes (remu-91q, 97a08b6).
 
-Offen bleiben aus dem Zielbild: Screen mit Attributen und JSON-Schema (remu-anv).
-Warten (remu-s1o) und Aufzeichnung mit Zeitstempeln, Resize und Exit-Code
-(remu-a6e) sind am 05.12.2026 dazugekommen.
+Alle drei Punkte sind umgesetzt: Warten (remu-s1o, 7d2392a), Aufzeichnung mit
+Zeitstempeln, Resize und Exit-Code (remu-a6e, 0a17906) und der Screen mit
+Attributen und JSON-Schema (remu-anv, Schema in `planning/screen-json-v1.md`).
 
 ## Namenskandidaten (Bazaarat-Deck, 05.12.2026)
 
