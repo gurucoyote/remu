@@ -17,6 +17,7 @@ import (
 
 	"github.com/gurucoyote/remu/internal/control"
 	"github.com/gurucoyote/remu/internal/protocol"
+	"github.com/gurucoyote/remu/internal/stream"
 	"github.com/gurucoyote/remu/internal/termstate"
 )
 
@@ -43,6 +44,8 @@ type runtime struct {
 	ln         net.Listener
 	ptmx       *os.File
 	record     *os.File
+	events     *os.File
+	eventsMu   sync.Mutex
 	cmd        *exec.Cmd
 	mu         sync.Mutex
 	state      control.SessionState
@@ -97,6 +100,12 @@ func (rt *runtime) startCommand() error {
 	}
 	rt.record = record
 
+	events, err := stream.OpenEventFile(rt.paths.EventsPath)
+	if err != nil {
+		return fmt.Errorf("open event file: %w", err)
+	}
+	rt.events = events
+
 	command := rt.config.Command
 	if len(command) == 0 {
 		shell := os.Getenv("SHELL")
@@ -136,6 +145,15 @@ func (rt *runtime) startCommand() error {
 	if err := rt.writeMetadata(); err != nil {
 		return err
 	}
+	// The initial geometry is an event of its own: a stopped session is rebuilt
+	// from the events, and the final rows/cols in session.json are not the size
+	// the first output was rendered at.
+	rt.writeEvent(stream.RecordEvent{
+		Type:      stream.EventResize,
+		Timestamp: time.Now(),
+		Rows:      rows,
+		Cols:      cols,
+	})
 
 	go rt.writeRecordLoop()
 	go rt.capturePTY()
@@ -501,6 +519,12 @@ func (rt *runtime) handleResize(msg protocol.ResizeMessage) error {
 	if err := pty.Setsize(rt.ptmx, &pty.Winsize{Rows: uint16(msg.Size.Rows), Cols: uint16(msg.Size.Cols)}); err != nil {
 		return err
 	}
+	rt.writeEvent(stream.RecordEvent{
+		Type:      stream.EventResize,
+		Timestamp: time.Now(),
+		Rows:      msg.Size.Rows,
+		Cols:      msg.Size.Cols,
+	})
 	if rt.cmd != nil && rt.cmd.Process != nil {
 		if err := syscall.Kill(-rt.cmd.Process.Pid, syscall.SIGWINCH); err != nil && err != syscall.ESRCH {
 			return err
@@ -664,6 +688,11 @@ func (rt *runtime) capturePTY() {
 			chunk := append([]byte(nil), buf[:n]...)
 			filtered, replies := rt.queries.Process(chunk, rt.allowCursorQueryReply)
 			rt.term.Feed(chunk)
+			rt.writeEvent(stream.RecordEvent{
+				Type:      stream.EventOutput,
+				Timestamp: time.Now(),
+				Payload:   chunk,
+			})
 			rt.recordCh <- append([]byte(nil), chunk...)
 			for _, reply := range replies {
 				_, _ = rt.ptmx.Write(reply)
@@ -736,6 +765,11 @@ func (rt *runtime) waitChild() {
 	}
 	rt.mu.Unlock()
 	_ = WriteMetadata(rt.paths.MetaPath, meta)
+	rt.writeEvent(stream.RecordEvent{
+		Type:      stream.EventExit,
+		Timestamp: time.Now(),
+		Code:      &exitCode,
+	})
 	rt.mu.Lock()
 	ln := rt.ln
 	rt.mu.Unlock()
@@ -842,6 +876,20 @@ func (rt *runtime) cleanup() {
 	if rt.record != nil {
 		_ = rt.record.Close()
 	}
+	if rt.events != nil {
+		_ = rt.events.Close()
+	}
+}
+
+// writeEvent appends one line to the event file. Events are written under a
+// mutex so output, resize and exit keep their order in the file.
+func (rt *runtime) writeEvent(ev stream.RecordEvent) {
+	rt.eventsMu.Lock()
+	defer rt.eventsMu.Unlock()
+	if rt.events == nil {
+		return
+	}
+	_ = stream.WriteEvent(rt.events, ev)
 }
 
 func (rt *runtime) metadataLocked() Metadata {

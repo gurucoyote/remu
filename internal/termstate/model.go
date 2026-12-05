@@ -9,6 +9,8 @@ import (
 	"time"
 
 	headlessterm "github.com/danielgatis/go-headless-term"
+
+	"github.com/gurucoyote/remu/internal/stream"
 )
 
 const (
@@ -58,6 +60,69 @@ func SnapshotRecord(path string, rows, cols int) (Snapshot, error) {
 	}
 	model.Feed(data)
 	return model.Snapshot(), nil
+}
+
+// Segment is the screen state after one stretch of output between two resize
+// events, rendered at the geometry that was in force during that stretch.
+type Segment struct {
+	Rows     int       `json:"rows"`
+	Cols     int       `json:"cols"`
+	At       time.Time `json:"at"`
+	Snapshot Snapshot  `json:"snapshot"`
+}
+
+// ReconstructSegments replays the event file and returns one snapshot per
+// geometry stretch. Without a leading resize event the fallback size is used.
+func ReconstructSegments(events []stream.RecordEvent, fallbackRows, fallbackCols int) []Segment {
+	rows, cols := fallbackRows, fallbackCols
+	for _, ev := range events {
+		if ev.Type == stream.EventResize && ev.Rows > 0 && ev.Cols > 0 {
+			rows, cols = ev.Rows, ev.Cols
+			break
+		}
+	}
+
+	model := New(rows, cols)
+	var segments []Segment
+	for _, ev := range events {
+		switch ev.Type {
+		case stream.EventResize:
+			if ev.Rows <= 0 || ev.Cols <= 0 {
+				continue
+			}
+			segments = append(segments, Segment{
+				Rows:     rows,
+				Cols:     cols,
+				At:       ev.Timestamp,
+				Snapshot: model.Snapshot(),
+			})
+			rows, cols = ev.Rows, ev.Cols
+			model.Resize(rows, cols)
+		case stream.EventOutput:
+			model.Feed(ev.Payload)
+		}
+	}
+	segments = append(segments, Segment{
+		Rows:     rows,
+		Cols:     cols,
+		Snapshot: model.Snapshot(),
+	})
+	return segments
+}
+
+// SnapshotFromEvents is the current screen of a stopped session, rebuilt from
+// the event file. It falls back to the raw stream for recordings that predate
+// the event file.
+func SnapshotFromEvents(recordPath, eventsPath string, rows, cols int) (Snapshot, error) {
+	events, err := stream.ReadEvents(eventsPath)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if len(events) == 0 {
+		return SnapshotRecord(recordPath, rows, cols)
+	}
+	segments := ReconstructSegments(events, rows, cols)
+	return segments[len(segments)-1].Snapshot, nil
 }
 
 func (m *Model) Feed(data []byte) {

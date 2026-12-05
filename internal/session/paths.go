@@ -13,6 +13,7 @@ type Paths struct {
 	SessionDir string
 	SocketPath string
 	RecordPath string
+	EventsPath string
 	MetaPath   string
 }
 
@@ -35,6 +36,7 @@ func ResolvePaths(sessionName string) (Paths, error) {
 		SessionDir: sessionDir,
 		SocketPath: filepath.Join(sessionDir, "control.sock"),
 		RecordPath: filepath.Join(sessionDir, "stream.rec"),
+		EventsPath: filepath.Join(sessionDir, "events.jsonl"),
 		MetaPath:   filepath.Join(sessionDir, "session.json"),
 	}, nil
 }

@@ -144,14 +144,22 @@ works without client ids. If a viewer takes control temporarily, a later
 ## Sessions, recording, replay
 
 - session state lives under `$XDG_CACHE_HOME/remu/sessions/<name>/`
-  (`control.sock`, `stream.rec`, `session.json`)
-- `screen <session>` shows the rendered text of a running session, or
-  reconstructs it from the recording of a stopped one
+  (`control.sock`, `stream.rec`, `events.jsonl`, `session.json`)
+- `stream.rec` is the raw byte stream, unchanged, for measurements
+- `events.jsonl` is the second truth: every output chunk with its timestamp,
+  every `resize` with rows and cols, and the `exit` with the child's code
+- `screen <session>` shows the rendered text of a running session, and rebuilds
+  a stopped one from the event file at the geometry that was in force for each
+  stretch; recordings that predate the event file fall back to `stream.rec`
+- `status` and `session.json` carry `exit_code` once the child has ended
 - `screen --watch <session>` redraws until the session stops or you interrupt;
   do not use it as a long-running background watch with a screen reader
 - `screen-line`, `screen-word`, `screen-search <query> [session]` read the
   visible screen at the cursor
 - `replay <session>` dumps the recorded raw output
+- `replay --timing <session>` writes the output again with the recorded gaps
+- `replay --steps <session>` prints one plain-text frame per recorded geometry,
+  so the wrapping before and after a resize stays visible
 - `attach <session>` on a stopped session replays the old output, then starts a
   fresh session under the same name
 - `kill` stops a session, `clear` drops its recording, `rm` removes it entirely

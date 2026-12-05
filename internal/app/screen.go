@@ -65,7 +65,7 @@ func loadScreenSnapshot(paths session.Paths, sessionName string) (protocol.Scree
 	if err != nil {
 		return protocol.ScreenSnapshot{}, fmt.Errorf("session %q is not running and no prior session data exists", sessionName)
 	}
-	snapshot, err := termstate.SnapshotRecord(paths.RecordPath, meta.Rows, meta.Cols)
+	snapshot, err := termstate.SnapshotFromEvents(paths.RecordPath, paths.EventsPath, meta.Rows, meta.Cols)
 	if err != nil {
 		return protocol.ScreenSnapshot{}, err
 	}
