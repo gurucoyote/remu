@@ -23,7 +23,7 @@ func newNewCmd() *cobra.Command {
 		Args:  requireSessionArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			sessionName := args[0]
-			command := args[1:]
+			command := childCommand(args[1:])
 			rows, cols := startupSize(0, 0)
 			paths, err := session.ResolvePaths(sessionName)
 			if err != nil {
@@ -36,6 +36,7 @@ func newNewCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			startedAt := time.Now()
 			if err := session.SpawnDaemon(binary, session.Config{
 				Name:     sessionName,
 				Command:  command,
@@ -45,7 +46,7 @@ func newNewCmd() *cobra.Command {
 			}); err != nil {
 				return err
 			}
-			if err := session.WaitForControlSocket(paths.SocketPath, 3*time.Second); err != nil {
+			if err := session.WaitForControlSocket(paths.SocketPath, startedAt, 3*time.Second); err != nil {
 				return err
 			}
 			return session.AttachInteractive(context.Background(), paths, session.AttachOptions{
@@ -61,6 +62,7 @@ func newNewCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&viewer, "viewer", false, "attach as viewer")
 	cmd.Flags().StringVar(&clientID, "client-id", "", "explicit client id")
 	cmd.Flags().BoolVar(&noPrompt, "no-prompt", false, "disable automatic prompt marker injection")
+	cmd.Flags().SetInterspersed(false)
 	return cmd
 }
 

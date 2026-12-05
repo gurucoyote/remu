@@ -168,7 +168,7 @@ func TestIntegrationSecondLiveDaemonDoesNotClobberSession(t *testing.T) {
 	if !state.Running {
 		t.Fatal("original session no longer running after second RunDaemon")
 	}
-	if err := WaitForControlSocket(td.paths.SocketPath, time.Second); err != nil {
+	if err := WaitForControlSocket(td.paths.SocketPath, time.Time{}, time.Second); err != nil {
 		t.Fatalf("control socket no longer reachable after second RunDaemon: %v", err)
 	}
 }
@@ -1154,6 +1154,7 @@ func startSizedTestDaemon(t *testing.T, name string, command []string, noPrompt 
 		t.Fatalf("ResolvePaths: %v", err)
 	}
 
+	startedAt := time.Now()
 	errCh := make(chan error, 1)
 	go func() {
 		errCh <- RunDaemon(Config{
@@ -1165,7 +1166,7 @@ func startSizedTestDaemon(t *testing.T, name string, command []string, noPrompt 
 		})
 	}()
 
-	if err := WaitForControlSocket(paths.SocketPath, 3*time.Second); err != nil {
+	if err := WaitForControlSocket(paths.SocketPath, startedAt, 3*time.Second); err != nil {
 		t.Fatalf("WaitForControlSocket: %v", err)
 	}
 

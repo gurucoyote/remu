@@ -31,16 +31,17 @@ func newStartCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			startedAt := time.Now()
 			if err := session.SpawnDaemon(binary, session.Config{
 				Name:     args[0],
-				Command:  args[1:],
+				Command:  childCommand(args[1:]),
 				NoPrompt: noPrompt,
 				Rows:     rows,
 				Cols:     cols,
 			}); err != nil {
 				return err
 			}
-			if err := session.WaitForControlSocket(paths.SocketPath, 3*time.Second); err != nil {
+			if err := session.WaitForControlSocket(paths.SocketPath, startedAt, 3*time.Second); err != nil {
 				return err
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "started session %q\n", args[0])
@@ -49,5 +50,9 @@ func newStartCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&noPrompt, "no-prompt", false, "disable automatic prompt marker injection")
+	// Everything after the session name belongs to the child command, so
+	// remu start demo bash -lc 'echo hi' passes -lc through instead of
+	// letting cobra reject it as an unknown flag.
+	cmd.Flags().SetInterspersed(false)
 	return cmd
 }

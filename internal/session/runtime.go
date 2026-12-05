@@ -253,7 +253,18 @@ func (rt *runtime) serve() error {
 	if err != nil {
 		return fmt.Errorf("listen on control socket: %w", err)
 	}
+	// Publish the listener before looking at the child state: waitChild closes
+	// it to wake Accept, and publishing first means a child that died during
+	// startup can no longer leave the daemon blocked on a socket nobody uses.
+	rt.mu.Lock()
 	rt.ln = ln
+	stopped := !rt.state.Running
+	rt.mu.Unlock()
+	if stopped {
+		_ = ln.Close()
+		_ = os.Remove(rt.paths.SocketPath)
+		return nil
+	}
 	defer ln.Close()
 	if err := os.Chmod(rt.paths.SocketPath, 0o600); err != nil {
 		return err
@@ -720,8 +731,11 @@ func (rt *runtime) waitChild() {
 	}
 	rt.mu.Unlock()
 	_ = WriteMetadata(rt.paths.MetaPath, meta)
-	if rt.ln != nil {
-		_ = rt.ln.Close()
+	rt.mu.Lock()
+	ln := rt.ln
+	rt.mu.Unlock()
+	if ln != nil {
+		_ = ln.Close()
 	}
 	_ = os.Remove(rt.paths.SocketPath)
 }

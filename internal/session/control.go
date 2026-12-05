@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/gurucoyote/remu/internal/protocol"
@@ -88,7 +89,12 @@ func QueryScreen(paths Paths, sessionName string) (protocol.ScreenSnapshot, erro
 	return resp.Snapshot, nil
 }
 
-func WaitForControlSocket(socketPath string, timeout time.Duration) error {
+// WaitForControlSocket waits until the session's control socket answers. since
+// is the moment the caller asked for the daemon to start: only metadata written
+// after that point may declare the session dead, otherwise a freshly restarted
+// session inherits the "stopped" verdict of the previous run with the same name.
+func WaitForControlSocket(socketPath string, since time.Time, timeout time.Duration) error {
+	metaPath := filepath.Join(filepath.Dir(socketPath), "session.json")
 	deadline := time.Now().Add(timeout)
 	for {
 		if _, err := os.Stat(socketPath); err == nil {
@@ -97,6 +103,11 @@ func WaitForControlSocket(socketPath string, timeout time.Duration) error {
 				_ = conn.Close()
 				return nil
 			}
+		}
+		// A child that exits immediately takes the socket with it; waiting on
+		// would only produce a timeout that hides the real cause.
+		if meta, err := ReadMetadata(metaPath); err == nil && !meta.Running && meta.StartedAt.After(since) {
+			return fmt.Errorf("session %q ended before its control socket was ready: the command exited immediately (remove it with remu rm %s)", meta.Name, meta.Name)
 		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("timed out waiting for control socket %s", socketPath)

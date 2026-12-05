@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 
 	"github.com/spf13/cobra"
 
@@ -26,7 +27,7 @@ func newStatusCmd() *cobra.Command {
 			if err != nil {
 				meta, metaErr := session.ReadMetadata(paths.MetaPath)
 				if metaErr != nil {
-					return err
+					return fmt.Errorf("%w: %s", session.ErrSessionNotRunning, sessionName)
 				}
 				return json.NewEncoder(cmd.OutOrStdout()).Encode(meta)
 			}

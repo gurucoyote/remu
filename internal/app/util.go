@@ -142,3 +142,13 @@ func startupSize(fallbackRows, fallbackCols int) (int, int) {
 	}
 	return fallbackRows, fallbackCols
 }
+
+// childCommand drops an optional leading "--" separator. start and new stop
+// flag parsing at the session name, so the separator reaches args verbatim and
+// would otherwise be started as the program name.
+func childCommand(args []string) []string {
+	if len(args) > 0 && args[0] == "--" {
+		return args[1:]
+	}
+	return args
+}

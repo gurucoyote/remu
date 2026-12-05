@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gurucoyote/remu/internal/protocol"
 )
@@ -115,5 +116,42 @@ func TestIntegrationSendToMissingSession(t *testing.T) {
 	_, err = SendInput(paths, name, []byte("x"), false)
 	if !errors.Is(err, ErrSessionNotRunning) {
 		t.Fatalf("expected ErrSessionNotRunning, got %v", err)
+	}
+}
+
+// A child that ends while the daemon is still starting up must not leave the
+// daemon blocked on a listener nobody closes.
+func TestIntegrationDaemonExitsWhenChildEndsDuringStartup(t *testing.T) {
+	setTempCacheHome(t)
+
+	name := uniqueTestSessionName("early-exit-int")
+	paths, err := ResolvePaths(name)
+	if err != nil {
+		t.Fatalf("ResolvePaths: %v", err)
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- RunDaemon(Config{Name: name, Command: []string{"/bin/true"}, NoPrompt: true})
+	}()
+
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Fatalf("RunDaemon: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("daemon did not exit after its child ended during startup")
+	}
+
+	if _, err := os.Stat(paths.SocketPath); err == nil {
+		t.Fatalf("left a control socket behind: %s", paths.SocketPath)
+	}
+	meta, err := ReadMetadata(paths.MetaPath)
+	if err != nil {
+		t.Fatalf("ReadMetadata: %v", err)
+	}
+	if meta.Running {
+		t.Fatal("metadata still claims the session is running")
 	}
 }

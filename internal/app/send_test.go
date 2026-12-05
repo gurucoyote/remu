@@ -73,3 +73,29 @@ func TestExitCode(t *testing.T) {
 		})
 	}
 }
+
+func TestChildCommandDropsSeparator(t *testing.T) {
+	tests := []struct {
+		name string
+		in   []string
+		want []string
+	}{
+		{name: "separator", in: []string{"--", "bash", "-lc", "echo hi"}, want: []string{"bash", "-lc", "echo hi"}},
+		{name: "without separator", in: []string{"bash", "-lc", "echo hi"}, want: []string{"bash", "-lc", "echo hi"}},
+		{name: "empty", in: nil, want: nil},
+		{name: "separator only", in: []string{"--"}, want: []string{}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := childCommand(tc.in)
+			if len(got) != len(tc.want) {
+				t.Fatalf("childCommand(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Fatalf("childCommand(%q) = %q, want %q", tc.in, got, tc.want)
+				}
+			}
+		})
+	}
+}

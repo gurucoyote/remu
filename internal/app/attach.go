@@ -53,6 +53,7 @@ func newAttachCmd() *cobra.Command {
 				return err
 			}
 			rows, cols := startupSize(meta.Rows, meta.Cols)
+			startedAt := time.Now()
 			if err := session.SpawnDaemon(binary, session.Config{
 				Name:     sessionName,
 				Command:  meta.Command,
@@ -62,7 +63,7 @@ func newAttachCmd() *cobra.Command {
 			}); err != nil {
 				return err
 			}
-			if err := session.WaitForControlSocket(paths.SocketPath, 3*time.Second); err != nil {
+			if err := session.WaitForControlSocket(paths.SocketPath, startedAt, 3*time.Second); err != nil {
 				return err
 			}
 			return session.AttachInteractive(context.Background(), paths, session.AttachOptions{
