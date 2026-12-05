@@ -1,163 +1,169 @@
 # remu
 
-`remu` is an early Go prototype for a shared PTY/session tool.
+`remu` is an early Go prototype for a shared PTY session: one real terminal
+that a human and an agent can use at the same time, with a rendered-screen
+sidecar for reading and measuring.
 
-Current goals:
+Goals:
 
 - one PTY-backed shell or command per session
 - one controller, many viewers
 - explicit acquire/release semantics
 - durable raw-stream recording and later replay
+- a non-interactive path for agents: send input, read the screen, read status
 - zero-config defaults
 
-Stable repo-local binary:
+## Build
 
 ```sh
-/root/remu/tools/go/bin/remu
+./scripts/build-remu.sh      # writes bin/remu
+go build ./... && go vet ./... && go test ./...
 ```
 
-Build it with:
+All examples below use `bin/remu`; call that path or put it on `$PATH`.
+
+## Two people, one terminal
 
 ```sh
-/root/remu/scripts/build-remu.sh
+# terminal 1: start a detached session
+bin/remu start shared
+
+# terminal 2: watch, then take over input
+bin/remu attach shared
+bin/remu control shared
+
+# when done
+bin/remu kill shared
+bin/remu rm shared
 ```
 
-Current CLI workflow:
+`new <session>` combines start and attach for when you want to sit in the
+session right away:
 
 ```sh
-/root/remu/tools/go/bin/remu new shared
-/root/remu/tools/go/bin/remu attach shared
-/root/remu/tools/go/bin/remu control shared
-/root/remu/tools/go/bin/remu clear shared
-/root/remu/tools/go/bin/remu rm shared
-/root/remu/tools/go/bin/remu detach shared
-/root/remu/tools/go/bin/remu release shared
-/root/remu/tools/go/bin/remu current
-/root/remu/tools/go/bin/remu screen shared
-/root/remu/tools/go/bin/remu screen --watch shared
-/root/remu/tools/go/bin/remu screen-line shared
-/root/remu/tools/go/bin/remu screen-word shared
-/root/remu/tools/go/bin/remu screen-search prompt shared
-/root/remu/tools/go/bin/remu prompt
+bin/remu new work -- /bin/bash
 ```
 
-Inside a shared session, single-session management commands default to the current session if you omit the name. This applies to:
+Inside a shared session, single-session commands default to the current
+session, so `bin/remu status` or `bin/remu screen` need no name:
 
-- `status`
-- `screen`
-- `screen-line`
-- `screen-word`
-- `screen-search`
-- `control`
-- `release`
-- `detach`
-- `replay`
-- `kill`
-- `clear`
-- `rm`
+- `status`, `screen`, `screen-line`, `screen-word`, `screen-search`
+- `control`, `release`, `detach`, `replay`, `kill`, `clear`, `rm`, `send`
 
-In the normal two-party case, `control` promotes the sole viewer to controller and `release` works without requiring client IDs.
-If a viewer temporarily takes control from an existing controller, a later `release` or detach returns control to the previous controller if that client is still attached.
+## Agent workflow without a terminal
 
-Current interactive controls while attached:
-
-- preferred sequence: `Ctrl-G c` force-take control
-- preferred sequence: `Ctrl-G r` release control
-- preferred sequence: `Ctrl-G d` detach
-- fallback: `Ctrl-\` detach
-- fallback: `Ctrl-]` force-take control
-- fallback: `Ctrl-/` release control
-
-This is still a Gate 1 prototype. The session runtime is real enough for local same-user experimentation, but the protocol and UX are still evolving.
-
-Example setup:
+This path needs no TTY and works from a script:
 
 ```sh
-# terminal 1
-/root/remu/tools/go/bin/remu new shared
-
-# terminal 2
-/root/remu/tools/go/bin/remu attach shared
-
-# hand control to the other attached side
-/root/remu/tools/go/bin/remu control shared
-
-# clear old recorded history from a stopped session
-/root/remu/tools/go/bin/remu clear shared
-
-# remove a stopped session completely
-/root/remu/tools/go/bin/remu rm shared
-
-# wildcard bulk cleanup (quote globs so the shell does not expand them locally)
-/root/remu/tools/go/bin/remu kill 'shared-*'
-/root/remu/tools/go/bin/remu rm 'old-*'
-
-# detach the sole viewer from another shell
-/root/remu/tools/go/bin/remu detach shared
-
-# release control so nobody owns input
-/root/remu/tools/go/bin/remu release shared
-
-# from inside the shared shell, print the current session name
-/root/remu/tools/go/bin/remu current
-
-# inspect or replay later
-/root/remu/tools/go/bin/remu status shared
-/root/remu/tools/go/bin/remu screen shared
-/root/remu/tools/go/bin/remu screen --watch shared
-/root/remu/tools/go/bin/remu screen-line shared
-/root/remu/tools/go/bin/remu screen-word shared
-/root/remu/tools/go/bin/remu screen-search token shared
-/root/remu/tools/go/bin/remu replay shared
+bin/remu start agent-demo -- /bin/sh
+bin/remu send agent-demo --text "echo hallo"
+bin/remu send agent-demo --key enter
+bin/remu screen agent-demo
+bin/remu status agent-demo
+bin/remu kill agent-demo
+bin/remu rm agent-demo
 ```
 
-Inside the shared shell, `REMU_SESSION` is also set, so prompt integration is possible if desired.
+`send` writes only into the PTY input; it never attaches and never takes
+control:
 
-Prompt helper:
+- `--text "..."` sends the text followed by Enter (`--no-enter` drops the Enter)
+- `--raw "..."` sends exactly those bytes, no Enter appended
+- `--key enter|tab|esc|ctrl-c` sends one key
+- if an attached client owns input, `send` refuses and names that client unless
+  `--force` is given
+
+Exit codes of `send`:
+
+- 0 input written
+- 2 bad invocation (no or several of `--text`, `--raw`, `--key`; unknown key)
+- 3 session missing or stopped
+- 5 an attached client controls the session and `--force` was not given
+
+Driving a TUI works the same way, for example `vim`:
 
 ```sh
-/root/remu/tools/go/bin/remu prompt
+bin/remu start edit -- vim -Nu NONE -n notes.txt
+bin/remu screen edit                     # wait until the file is drawn
+bin/remu send edit --text ":q!"
 ```
 
-It prints a short marker such as `[remu:shared] ` when run inside a shared session and prints nothing outside one.
+## Child commands and `--`
 
-Automatic prompt injection:
-
-- if `remu` starts a Bash shell itself, it injects the session marker into `PS1` automatically
-- if `remu` starts a Bourne-style shell such as `sh` or BusyBox `ash`, it injects the marker through `ENV`
-- this covers the common `remu new <session>` flow and explicit starts such as `remu start <session> -- /bin/bash` or `remu start <session> -- /bin/sh`
-- arbitrary commands still use the manual helper path
-- pass `--no-prompt` to `new` or `start` to disable automatic prompt marker injection
-
-Minimal Bash example:
+`start` and `new` stop parsing their own flags at the session name, so
+everything after it belongs to the child:
 
 ```sh
-PS1='$(/root/remu/tools/go/bin/remu prompt)'"$PS1"
+bin/remu start probe -- vim -Nu NONE -n notes.txt
+bin/remu start probe vim -Nu NONE -n notes.txt   # same thing, no separator
 ```
 
-Stopped-session behavior:
+A leading `--` is optional and is dropped. A child that ends immediately makes
+`start` return at once with a message naming the cause instead of waiting for a
+socket that will never appear; `bin/remu rm <session>` removes such a session.
+For a one-shot child, use `start` only if you want its output recorded, and
+read it afterwards with `replay`.
 
-- `attach <session>` replays prior recorded output if the session is stopped, then starts a fresh live session under the same name and attaches to it
-- `screen <session>` shows the current rendered text snapshot for a running session, or reconstructs one from the recorded stream for a stopped session
-- `screen --watch <session>` polls and redraws the current rendered snapshot until the session stops or you interrupt it
-- `screen-line <session>` shows one visible line, defaulting to the cursor line
-- `screen-word <session>` shows the word around the cursor on the visible screen
-- `screen-search <query> <session>` searches the visible screen text and returns the first match with line and column
-- `replay <session>` replays prior recorded output only
-- `kill`, `clear`, and `rm` treat sessions without a live reachable control socket as stopped, even if old metadata or socket files remain on disk
+## Attached controls
 
-Current TUI limitation:
+- `Ctrl-G c` force-take control
+- `Ctrl-G r` release control
+- `Ctrl-G d` detach
+- fallback: `Ctrl-\` detach, `Ctrl-]` take control, `Ctrl-/` release control
 
-- shared shell control and handoff work
-- full-screen TUIs such as `vim` can be driven through the shared PTY
-- `remu` now maintains a text-only sidecar rendered-screen model for snapshots and review commands
-- the current integration coverage now includes real BusyBox `less`, BusyBox `vi` live edit flow, and `vim -Nu NONE -n` startup, cursor-motion, command-line prompt, insert-mode, and search flows
-- live resize is now covered too: `remu` updates the PTY geometry, persists the new rows/cols, and the integration suite exercises a running `vim` instance across resize, command-line/search prompts, and prompt teardown
-- session children now normalize `TERM` away from `dumb`, so TUIs started through `remu` get a sane interactive terminal baseline even when the launcher environment is non-interactive
-- session children now also start with `LINES` and `COLUMNS` seeded from the initial PTY size, and when `new` / `start` are launched from a real terminal they inherit that terminal's current rows and cols instead of always booting at 24x80
-- `remu` now also intercepts a very small set of terminal probes centrally, currently focused on the safer startup queries observed from `vim` such as device-attribute and color probes
-- cursor-position queries (`CSI 6n`) are only answered centrally when no terminal clients are attached; with live attached clients they are still left alone so `remu` does not interfere with interactive shell editing
-- passive viewer rendering is still rough because that model is not yet a full terminal review engine and is still being hardened for real TUIs
-- `screen` and `screen --watch` are the first practical consumers of that sidecar model
-- session sockets live under `XDG_CACHE_HOME`; a deep cache path plus a long session name exceeds the Unix socket path limit and fails at startup with a timeout error rather than a clear message
-- the next major technical boundary is terminal query/response behavior for TUIs that probe the terminal more deeply, especially cursor-position queries; `remu` still models output far more than it emulates a full terminal
+In the normal two-party case `control` promotes the sole viewer, and `release`
+works without client ids. If a viewer takes control temporarily, a later
+`release` or detach returns control to the previous controller.
+
+## Sessions, recording, replay
+
+- session state lives under `$XDG_CACHE_HOME/remu/sessions/<name>/`
+  (`control.sock`, `stream.rec`, `session.json`)
+- `screen <session>` shows the rendered text of a running session, or
+  reconstructs it from the recording of a stopped one
+- `screen --watch <session>` redraws until the session stops or you interrupt;
+  do not use it as a long-running background watch with a screen reader
+- `screen-line`, `screen-word`, `screen-search <query> [session]` read the
+  visible screen at the cursor
+- `replay <session>` dumps the recorded raw output
+- `attach <session>` on a stopped session replays the old output, then starts a
+  fresh session under the same name
+- `kill` stops a session, `clear` drops its recording, `rm` removes it entirely
+- `kill` and `rm` accept shell globs; quote them so your shell does not expand
+  them locally (`bin/remu rm 'old-*'`)
+- `kill`, `clear` and `rm` treat a session without a reachable control socket
+  as stopped, even if old metadata or socket files remain
+- a deep cache path plus a long session name can exceed the Unix socket path
+  limit; that fails at startup with a message naming the path
+
+## Prompt marker
+
+Inside a shared session `REMU_SESSION` is set, and `bin/remu prompt` prints a
+short marker such as `[remu:shared] ` (and nothing outside a session).
+
+Automatic injection:
+
+- for `bash` the marker goes into `PS1` through an injected rc file
+- for `sh` or BusyBox `ash` it goes through `ENV`
+- this covers `new` and explicit starts such as `bin/remu start s -- /bin/sh`
+- arbitrary commands use the manual helper:
+
+```sh
+PS1='$(bin/remu prompt)'"$PS1"
+```
+
+- `--no-prompt` on `new` or `start` turns injection off
+
+## Current limitations
+
+- this is a prototype; the protocol and the UX are still moving
+- the sidecar screen model is not a full terminal emulator: it renders text,
+  cursor, size and alternate-screen state, not every attribute
+- cursor-position queries (`CSI 6n`) are answered centrally only while no
+  terminal client is attached; with a live client they are passed through
+- full-screen TUIs work through the shared PTY and are covered by tests
+  (`vim`, `vi`, `less`, live resize), but passive viewer rendering is still
+  rough
+- the next major boundary is terminal query/response behaviour for TUIs that
+  probe the terminal more deeply; `remu` models output more than it emulates a
+  full terminal
