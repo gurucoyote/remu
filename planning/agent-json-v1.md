@@ -36,6 +36,36 @@ appears with `running: false`.
 `{"version": 1, "session": "name"}` for the session the shell is running in
 (`REMU_SESSION`). Without a session the command fails with exit code 1.
 
+## diff --json
+
+`remu diff <session> <snapshot.json>` compares the current screen with a file
+written by `remu screen --json` and prints only the differences. Exit codes:
+0 identical, 1 different, 3 session missing, 2 unreadable snapshot.
+
+With `--json`:
+
+```json
+{
+  "version": 1,
+  "session": "demo",
+  "equal": false,
+  "changes": [
+    {"line": 3, "old": "golang #", "new": "golang #ls"},
+    {"line": 4, "new": "file.txt"}
+  ]
+}
+```
+
+`line` is the line number on the side where the line exists: a replaced line
+names its old line, an added line its new line.
+
+## wait --changed
+
+`remu wait <session> --changed [--timeout 5s]` returns as soon as the screen
+text differs from the state when the wait started. The JSON form is the usual
+wait result with `condition: "changed"` and the same `changes` array as diff.
+Timeout is exit code 4.
+
 ## Text output
 
 `status` without `--json` prints one line, one fact after the other:

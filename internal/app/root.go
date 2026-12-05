@@ -31,6 +31,7 @@ func NewRootCmd() *cobra.Command {
 		newListCmd(),
 		newStatusCmd(),
 		newScreenCmd(),
+		newDiffCmd(),
 		newScreenLineCmd(),
 		newScreenWordCmd(),
 		newScreenSearchCmd(),

@@ -19,13 +19,14 @@ type waitCondition struct {
 }
 
 type waitResult struct {
-	Condition string    `json:"condition"`
-	Matched   string    `json:"matched,omitempty"`
-	Line      int       `json:"line,omitempty"`
-	Column    int       `json:"column,omitempty"`
-	IdleMS    int64     `json:"idle_ms,omitempty"`
-	ExitCode  *int      `json:"exit_code,omitempty"`
-	At        time.Time `json:"at"`
+	Condition string       `json:"condition"`
+	Matched   string       `json:"matched,omitempty"`
+	Line      int          `json:"line,omitempty"`
+	Column    int          `json:"column,omitempty"`
+	IdleMS    int64        `json:"idle_ms,omitempty"`
+	ExitCode  *int         `json:"exit_code,omitempty"`
+	Changes   []LineChange `json:"changes,omitempty"`
+	At        time.Time    `json:"at"`
 }
 
 func newWaitCmd() *cobra.Command {
@@ -33,6 +34,7 @@ func newWaitCmd() *cobra.Command {
 		text          string
 		idle          time.Duration
 		waitExit      bool
+		changed       bool
 		timeout       time.Duration
 		interval      time.Duration
 		asJSON        bool
@@ -41,9 +43,10 @@ func newWaitCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "wait <session>",
-		Short: "Wait until the screen shows text, output goes idle, or the child exits",
+		Short: "Wait until the screen shows text, changes, goes idle, or the child exits",
 		Long: "Wait on the sidecar state of a session instead of sleeping and polling.\n\n" +
-			"--text waits until the text appears on the rendered screen, --idle until no\n" +
+			"--text waits until the text appears on the rendered screen, --changed until\n" +
+			"the screen differs from the state at the start of the wait, --idle until no\n" +
 			"output arrived for the given duration, --exit until the child exited (then\n" +
 			"wait returns the child's exit code). Exactly one condition is allowed.\n\n" +
 			"Exit codes: 0 condition met, 4 timeout, 3 session missing or stopped,\n" +
@@ -57,8 +60,8 @@ func newWaitCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			textSet := cmd.Flags().Changed("text")
 			idleSet := cmd.Flags().Changed("idle")
-			if boolCount(textSet, idleSet, waitExit) != 1 {
-				return usageError("exactly one of --text, --idle, --exit is required")
+			if boolCount(textSet, idleSet, waitExit, changed) != 1 {
+				return usageError("exactly one of --text, --changed, --idle, --exit is required")
 			}
 			if textSet && text == "" {
 				return usageError("--text needs a non-empty value")
@@ -79,6 +82,8 @@ func newWaitCmd() *cobra.Command {
 				cond = waitCondition{kind: "text", text: text, caseSensitive: caseSensitive}
 			case idleSet:
 				cond = waitCondition{kind: "idle", idle: idle}
+			case changed:
+				cond = waitCondition{kind: "changed"}
 			}
 
 			sessionName, err := resolveSessionArg(args)
@@ -112,6 +117,7 @@ func newWaitCmd() *cobra.Command {
 	cmd.Flags().StringVar(&text, "text", "", "wait until this text is on the rendered screen")
 	cmd.Flags().DurationVar(&idle, "idle", 0, "wait until no output arrived for this duration")
 	cmd.Flags().BoolVar(&waitExit, "exit", false, "wait until the child process exited")
+	cmd.Flags().BoolVar(&changed, "changed", false, "wait until the screen text differs from the start of the wait")
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "give up after this duration; 0 waits without limit")
 	cmd.Flags().DurationVar(&interval, "interval", 50*time.Millisecond, "poll interval")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print a JSON result")
@@ -136,6 +142,11 @@ func writeWaitResult(cmd *cobra.Command, result waitResult, asJSON bool, cond wa
 	case "idle":
 		_, err := fmt.Fprintf(out, "idle for %s\n", cond.idle)
 		return err
+	case "changed":
+		if _, err := fmt.Fprintf(out, "screen changed on %d line(s): %s\n", len(result.Changes), lineNumbers(result.Changes)); err != nil {
+			return err
+		}
+		return writeChanges(out, result.Changes)
 	default:
 		_, err := fmt.Fprintf(out, "child exited with %d\n", *result.ExitCode)
 		return err
@@ -153,6 +164,17 @@ func waitForCondition(paths session.Paths, sessionName string, cond waitConditio
 
 	var lastOutput int64 = -1
 	lastChange := start
+
+	var baseline string
+	var haveBaseline bool
+	if cond.kind == "changed" {
+		snapshot, err := loadScreenSnapshot(paths, sessionName)
+		if err != nil {
+			return waitResult{}, err
+		}
+		baseline = snapshot.Text
+		haveBaseline = true
+	}
 
 	for {
 		state, err := probeStatus(paths, sessionName)
@@ -196,6 +218,19 @@ func waitForCondition(paths session.Paths, sessionName string, cond waitConditio
 			if !state.Running {
 				return waitResult{}, fmt.Errorf("%w: session %q stopped before the text appeared", session.ErrSessionNotRunning, sessionName)
 			}
+		case "changed":
+			if !haveBaseline {
+				break
+			}
+			snapshot, err := session.QueryScreen(paths, sessionName)
+			if err == nil {
+				if changes := diffLines(baseline, snapshot.Text); len(changes) > 0 {
+					return waitResult{Condition: "changed", Changes: changes, At: time.Now()}, nil
+				}
+			}
+			if !state.Running {
+				return waitResult{}, fmt.Errorf("%w: session %q stopped before the screen changed", session.ErrSessionNotRunning, sessionName)
+			}
 		}
 
 		if !deadline.IsZero() && !time.Now().Before(deadline) {
@@ -220,6 +255,8 @@ func describeWait(cond waitCondition) string {
 		return fmt.Sprintf("text %q did not appear on the screen", cond.text)
 	case "idle":
 		return fmt.Sprintf("output did not go idle for %s", cond.idle)
+	case "changed":
+		return "the screen did not change"
 	default:
 		return "the child process did not exit"
 	}

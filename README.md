@@ -164,6 +164,10 @@ works without client ids. If a viewer takes control temporarily, a later
   spans (fg, bg, bold, reverse, underline), documented in
   `planning/screen-json-v1.md`; `screen --attrs` prints the same as one
   readable line per row
+- `wait <session> --changed` returns as soon as the screen text differs from
+  the start of the wait; the result carries the changed lines
+- `diff <session> <snapshot.json>` compares the screen with a saved
+  `screen --json` snapshot: exit 0 identical, 1 different, 3 session missing
 - `replay <session>` dumps the recorded raw output
 - `replay --timing <session>` writes the output again with the recorded gaps
 - `replay --steps <session>` prints one plain-text frame per recorded geometry,
