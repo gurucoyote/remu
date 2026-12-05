@@ -1,7 +1,7 @@
 # Zielbild und Messlücke
 
 Datum: 2026-12-05
-Projekt: tools/go/remu
+Projekt: remu
 Quelle des Zielbilds: Martin, 05.12.2026, nach dem suntoad-Strang vom 04.12.
 
 ## Ziel in einem Satz
