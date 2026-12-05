@@ -193,9 +193,17 @@ type screenMatch struct {
 }
 
 func searchSnapshot(snapshot protocol.ScreenSnapshot, query string, caseSensitive bool) (screenMatch, error) {
+	match, ok := findScreenMatch(snapshot, query, caseSensitive)
+	if !ok {
+		return screenMatch{}, fmt.Errorf("query not found on visible screen")
+	}
+	return match, nil
+}
+
+func findScreenMatch(snapshot protocol.ScreenSnapshot, query string, caseSensitive bool) (screenMatch, bool) {
 	lines := snapshotLines(snapshot)
 	if query == "" {
-		return screenMatch{}, fmt.Errorf("query must not be empty")
+		return screenMatch{}, false
 	}
 
 	needle := query
@@ -215,9 +223,9 @@ func searchSnapshot(snapshot protocol.ScreenSnapshot, query string, caseSensitiv
 			Line:   i + 1,
 			Column: utf8.RuneCountInString(line[:byteIdx]) + 1,
 			Text:   line,
-		}, nil
+		}, true
 	}
-	return screenMatch{}, fmt.Errorf("query not found on visible screen")
+	return screenMatch{}, false
 }
 
 func snapshotLines(snapshot protocol.ScreenSnapshot) []string {

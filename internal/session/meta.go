@@ -22,6 +22,7 @@ type Metadata struct {
 	Command       []string   `json:"command,omitempty"`
 	NoPrompt      bool       `json:"no_prompt,omitempty"`
 	BytesRecorded int64      `json:"bytes_recorded"`
+	ExitCode      *int       `json:"exit_code,omitempty"`
 }
 
 func EnsureDir(path string) error {

@@ -35,6 +35,8 @@ type SessionState struct {
 	StartedAt          time.Time
 	EndedAt            *time.Time
 	BytesRecorded      int64
+	// ExitCode is set once the child process has been reaped.
+	ExitCode *int
 }
 
 func NewSessionState(name string) SessionState {

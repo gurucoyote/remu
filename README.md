@@ -48,7 +48,7 @@ Inside a shared session, single-session commands default to the current
 session, so `bin/remu status` or `bin/remu screen` need no name:
 
 - `status`, `screen`, `screen-line`, `screen-word`, `screen-search`
-- `control`, `release`, `detach`, `replay`, `kill`, `clear`, `rm`, `send`
+- `control`, `release`, `detach`, `replay`, `kill`, `clear`, `rm`, `send`, `wait`
 
 ## Agent workflow without a terminal
 
@@ -58,6 +58,7 @@ This path needs no TTY and works from a script:
 bin/remu start agent-demo -- /bin/sh
 bin/remu send agent-demo --text "echo hallo"
 bin/remu send agent-demo --key enter
+bin/remu wait agent-demo --text hallo --timeout 5s
 bin/remu screen agent-demo
 bin/remu status agent-demo
 bin/remu kill agent-demo
@@ -87,6 +88,31 @@ bin/remu start edit -- vim -Nu NONE -n notes.txt
 bin/remu screen edit                     # wait until the file is drawn
 bin/remu send edit --text ":q!"
 ```
+
+## Waiting instead of sleeping
+
+`wait` blocks until a condition holds, so a script does not need sleep-and-poll:
+
+```sh
+bin/remu wait agent-demo --text "password:" --timeout 10s
+bin/remu wait agent-demo --idle 300ms
+bin/remu wait agent-demo --exit                  # returns the child's exit code
+bin/remu wait agent-demo --text hallo --json
+```
+
+- `--text` matches the rendered screen, case-insensitive unless
+  `--case-sensitive` is given
+- `--idle` fires when no output arrived for the given duration
+- `--exit` returns the child's exit code as the command's exit status
+- `--timeout` gives up after a duration; without it, `wait` waits without limit
+- `--json` prints `condition`, `line`, `column`, `idle_ms`, `exit_code` and `at`
+- `wait` reads the sidecar state over the control socket; it does not attach and
+  does not block the daemon
+
+Exit codes of `wait`: 0 condition met, 2 bad invocation, 3 session missing or
+stopped, 4 timeout. With `--exit` the child's code wins. Exactly one of
+`--text`, `--idle`, `--exit` may be given; combining them is rejected instead of
+silently picking one.
 
 ## Child commands and `--`
 

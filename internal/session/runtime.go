@@ -712,10 +712,15 @@ func (rt *runtime) writeRecordLoop() {
 
 func (rt *runtime) waitChild() {
 	_ = rt.cmd.Wait()
+	exitCode := 0
+	if rt.cmd.ProcessState != nil {
+		exitCode = rt.cmd.ProcessState.ExitCode()
+	}
 	rt.mu.Lock()
 	now := time.Now()
 	rt.state.Running = false
 	rt.state.EndedAt = &now
+	rt.state.ExitCode = &exitCode
 	meta := rt.metadataLocked()
 	clients := make([]*clientConn, 0, len(rt.clients))
 	for _, client := range rt.clients {
@@ -771,6 +776,7 @@ func (rt *runtime) snapshotStatusLocked() protocol.Status {
 		EndedAt:            rt.state.EndedAt,
 		BytesRecorded:      rt.state.BytesRecorded,
 		Command:            rt.config.Command,
+		ExitCode:           rt.state.ExitCode,
 	}
 }
 
@@ -852,6 +858,7 @@ func (rt *runtime) metadataLocked() Metadata {
 		Command:       rt.config.Command,
 		NoPrompt:      rt.config.NoPrompt,
 		BytesRecorded: rt.state.BytesRecorded,
+		ExitCode:      rt.state.ExitCode,
 	}
 }
 

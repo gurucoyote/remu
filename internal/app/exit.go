@@ -11,8 +11,12 @@ import (
 const (
 	ExitCodeUsage           = 2
 	ExitCodeSessionMissing  = 3
+	ExitCodeTimeout         = 4
 	ExitCodeControllerClash = 5
 )
+
+// ErrWaitTimeout reports that a wait condition was not met in time.
+var ErrWaitTimeout = errors.New("timed out waiting for condition")
 
 // ExitError carries the shell exit status a command wants for a failure.
 type ExitError struct {
@@ -20,7 +24,12 @@ type ExitError struct {
 	Err  error
 }
 
-func (e *ExitError) Error() string { return e.Err.Error() }
+func (e *ExitError) Error() string {
+	if e.Err == nil {
+		return ""
+	}
+	return e.Err.Error()
+}
 
 func (e *ExitError) Unwrap() error { return e.Err }
 
@@ -38,6 +47,8 @@ func ExitCode(err error) int {
 		return exitErr.Code
 	}
 	switch {
+	case errors.Is(err, ErrWaitTimeout):
+		return ExitCodeTimeout
 	case errors.Is(err, session.ErrSessionNotRunning):
 		return ExitCodeSessionMissing
 	case errors.Is(err, session.ErrControllerConflict):

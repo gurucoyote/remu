@@ -9,7 +9,9 @@ import (
 
 func main() {
 	if err := app.NewRootCmd().Execute(); err != nil {
-		fmt.Fprintf(os.Stderr, "remu: %v\n", err)
+		if msg := err.Error(); msg != "" {
+			fmt.Fprintf(os.Stderr, "remu: %s\n", msg)
+		}
 		os.Exit(app.ExitCode(err))
 	}
 }

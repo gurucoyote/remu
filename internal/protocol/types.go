@@ -170,4 +170,5 @@ type Status struct {
 	EndedAt            *time.Time     `json:"ended_at,omitempty"`
 	BytesRecorded      int64          `json:"bytes_recorded"`
 	Command            []string       `json:"command,omitempty"`
+	ExitCode           *int           `json:"exit_code,omitempty"`
 }
