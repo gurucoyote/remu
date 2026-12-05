@@ -159,6 +159,22 @@ Folgerungen:
 - Es fehlt ein nicht-interaktiver Weg: senden, warten, lesen, Rückgabewert.
 - Exit-Codes sind nicht unterscheidbar, alles endet mit 1.
 
+## Behoben am 05.12.2026 (abends)
+
+- `send` mit `--text`, `--raw`, `--key`, ohne TTY, ohne Hoheit; Exit 2/3/5
+  (remu-sei, 69a377f).
+- Exit-Codes im ganzen Binary unterscheidbar, Aufruffehler 2 (ebd.).
+- `--` vor dem Kindbefehl ist optional; `start`/`new` reichen Schalter durch,
+  ein sofort endendes Kind bricht mit klarer Meldung ab (remu-uif, 64259d6).
+- `status` auf unbekannte Sitzung meldet die Sache, Exit 3 (ebd.).
+- Metadaten werden atomar geschrieben (remu-835, 69a377f).
+- Daemon beendet sich, wenn das Kind im Startfenster endet, statt einen
+  Socket zu halten (remu-5c7, 64259d6).
+- README auf `bin/remu`, `start`, `send`, Exit-Codes (remu-91q, 97a08b6).
+
+Offen bleiben aus dem Zielbild: Warten auf Bedingung (remu-s1o), Aufzeichnung
+mit Zeitstempeln und Exit-Code (remu-a6e), Screen mit Attributen (remu-anv).
+
 ## Namenskandidaten (Bazaarat-Deck, 05.12.2026)
 
 Gelesen aus `/root/bzcs/src/routes/_cards.csv`.
