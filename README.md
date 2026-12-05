@@ -156,6 +156,10 @@ works without client ids. If a viewer takes control temporarily, a later
   do not use it as a long-running background watch with a screen reader
 - `screen-line`, `screen-word`, `screen-search <query> [session]` read the
   visible screen at the cursor
+- `screen --json <session>` prints the versioned screen schema with attribute
+  spans (fg, bg, bold, reverse, underline), documented in
+  `planning/screen-json-v1.md`; `screen --attrs` prints the same as one
+  readable line per row
 - `replay <session>` dumps the recorded raw output
 - `replay --timing <session>` writes the output again with the recorded gaps
 - `replay --steps <session>` prints one plain-text frame per recorded geometry,

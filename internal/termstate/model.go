@@ -2,11 +2,13 @@ package termstate
 
 import (
 	"fmt"
+	"image/color"
 	"io"
 	"os"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	headlessterm "github.com/danielgatis/go-headless-term"
 
@@ -32,6 +34,7 @@ type engine interface {
 	Feed(data []byte)
 	Resize(rows, cols int)
 	Snapshot() Snapshot
+	Styled() StyledSnapshot
 	SetResponseWriter(w io.Writer)
 	SetAllowCursorQuery(fn func() bool)
 }
@@ -123,6 +126,50 @@ func SnapshotFromEvents(recordPath, eventsPath string, rows, cols int) (Snapshot
 	}
 	segments := ReconstructSegments(events, rows, cols)
 	return segments[len(segments)-1].Snapshot, nil
+}
+
+// Span is a run of cells that share one style, as far as the sidecar models
+// it. Fields the emulator does not know stay empty instead of being guessed.
+type Span struct {
+	Row           int    `json:"row"`
+	Col           int    `json:"col"`
+	Text          string `json:"text"`
+	Fg            string `json:"fg,omitempty"`
+	Bg            string `json:"bg,omitempty"`
+	Bold          bool   `json:"bold,omitempty"`
+	Dim           bool   `json:"dim,omitempty"`
+	Italic        bool   `json:"italic,omitempty"`
+	Reverse       bool   `json:"reverse,omitempty"`
+	Strikethrough bool   `json:"strikethrough,omitempty"`
+	Underline     string `json:"underline,omitempty"`
+	Link          string `json:"link,omitempty"`
+}
+
+// StyledSnapshot is the screen with attributes. Version is the schema version
+// documented in planning/screen-json-v1.md.
+type StyledSnapshot struct {
+	Version   int       `json:"version"`
+	Rows      int       `json:"rows"`
+	Cols      int       `json:"cols"`
+	CursorRow int       `json:"cursor_row"`
+	CursorCol int       `json:"cursor_col"`
+	Alternate bool      `json:"alternate"`
+	Text      string    `json:"text"`
+	Spans     []Span    `json:"spans"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+const SchemaVersion = 1
+
+// Styled returns the screen with per-span attributes.
+func (m *Model) Styled() StyledSnapshot {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	styled := m.engine.Styled()
+	styled.Version = SchemaVersion
+	styled.UpdatedAt = m.updatedAt
+	return styled
 }
 
 func (m *Model) Feed(data []byte) {
@@ -239,6 +286,133 @@ func (e *headlessEngine) SetAllowCursorQuery(fn func() bool) {
 	mw.IdentifyTerminal = func(b byte, next func(byte)) {}
 	mw.SetDynamicColor = func(prefix string, index int, terminator string, next func(string, int, string)) {}
 	e.term.SetMiddleware(mw)
+}
+
+// StyledFromEvents rebuilds the current screen with attributes from the event
+// file, or from the raw stream when no events exist.
+func StyledFromEvents(recordPath, eventsPath string, rows, cols int) (StyledSnapshot, error) {
+	events, err := stream.ReadEvents(eventsPath)
+	if err != nil {
+		return StyledSnapshot{}, err
+	}
+	if len(events) == 0 {
+		model := New(rows, cols)
+		data, err := os.ReadFile(recordPath)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return model.Styled(), nil
+			}
+			return StyledSnapshot{}, err
+		}
+		model.Feed(data)
+		return model.Styled(), nil
+	}
+
+	startRows, startCols := initialGeometry(events, rows, cols)
+	model := New(startRows, startCols)
+	for _, ev := range events {
+		switch ev.Type {
+		case stream.EventResize:
+			if ev.Rows > 0 && ev.Cols > 0 {
+				model.Resize(ev.Rows, ev.Cols)
+			}
+		case stream.EventOutput:
+			model.Feed(ev.Payload)
+		}
+	}
+	return model.Styled(), nil
+}
+
+// initialGeometry is the size the first output was rendered at.
+func initialGeometry(events []stream.RecordEvent, fallbackRows, fallbackCols int) (int, int) {
+	for _, ev := range events {
+		if ev.Type == stream.EventResize && ev.Rows > 0 && ev.Cols > 0 {
+			return ev.Rows, ev.Cols
+		}
+	}
+	return fallbackRows, fallbackCols
+}
+
+func (e *headlessEngine) Styled() StyledSnapshot {
+	snap := e.term.Snapshot(headlessterm.SnapshotDetailStyled)
+	defaultFg := hexColor(headlessterm.DefaultForeground)
+	defaultBg := hexColor(headlessterm.DefaultBackground)
+	out := StyledSnapshot{
+		Rows:      snap.Size.Rows,
+		Cols:      snap.Size.Cols,
+		CursorRow: snap.Cursor.Row + 1,
+		CursorCol: snap.Cursor.Col + 1,
+		Alternate: e.term.IsAlternateScreen(),
+		Text:      renderSnapshotText(snap.Lines),
+	}
+	for row, line := range snap.Lines {
+		col := 0
+		for _, segment := range line.Segments {
+			width := utf8.RuneCountInString(segment.Text)
+			// Padding spaces carry no style of their own and would stretch
+			// every run to the full width.
+			text := strings.TrimRight(segment.Text, " ")
+			if isDefaultWhitespace(segment, defaultFg, defaultBg) || text == "" {
+				col += width
+				continue
+			}
+			span := Span{
+				Row:           row + 1,
+				Col:           col + 1,
+				Text:          text,
+				Fg:            normalizeColor(segment.Fg, defaultFg),
+				Bg:            normalizeColor(segment.Bg, defaultBg),
+				Bold:          segment.Attributes.Bold,
+				Dim:           segment.Attributes.Dim,
+				Italic:        segment.Attributes.Italic,
+				Reverse:       segment.Attributes.Reverse,
+				Strikethrough: segment.Attributes.Strikethrough,
+				Underline:     segment.Attributes.Underline,
+			}
+			if segment.Hyperlink != nil {
+				span.Link = segment.Hyperlink.URI
+			}
+			out.Spans = append(out.Spans, span)
+			col += width
+		}
+	}
+	if out.Spans == nil {
+		out.Spans = []Span{}
+	}
+	return out
+}
+
+// isDefaultWhitespace drops runs that are only padding: they carry no
+// information, and keeping them would bloat every line to the full width. The
+// emulator resolves every cell to concrete colours, so "default" is the
+// theme's default colour, not an empty string.
+func isDefaultWhitespace(segment headlessterm.SnapshotSegment, defaultFg, defaultBg string) bool {
+	if strings.TrimSpace(segment.Text) != "" {
+		return false
+	}
+	if normalizeColor(segment.Fg, defaultFg) != "" || normalizeColor(segment.Bg, defaultBg) != "" {
+		return false
+	}
+	if segment.UnderlineColor != "" {
+		return false
+	}
+	if segment.Attributes != (headlessterm.SnapshotAttrs{}) {
+		return false
+	}
+	return segment.Hyperlink == nil
+}
+
+// normalizeColor reports "" for the emulator's default colour, so the schema
+// only names colours the program actually chose.
+func normalizeColor(value, defaultColor string) string {
+	if value == defaultColor {
+		return ""
+	}
+	return value
+}
+
+func hexColor(c color.RGBA) string {
+	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
 }
 
 func (e *headlessEngine) Snapshot() Snapshot {

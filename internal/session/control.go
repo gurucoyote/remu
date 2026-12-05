@@ -89,6 +89,32 @@ func QueryScreen(paths Paths, sessionName string) (protocol.ScreenSnapshot, erro
 	return resp.Snapshot, nil
 }
 
+// QueryStyled asks a running session for the screen with attributes.
+func QueryStyled(paths Paths, sessionName string) (protocol.StyledScreen, error) {
+	conn, err := DialControl(paths.SocketPath)
+	if err != nil {
+		return protocol.StyledScreen{}, err
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		return protocol.StyledScreen{}, err
+	}
+	if err := SendJSON(conn, protocol.StyledRequest{
+		Type:    protocol.MessageStyledReq,
+		Session: sessionName,
+	}); err != nil {
+		return protocol.StyledScreen{}, err
+	}
+	resp, err := ReadJSON[protocol.StyledResponse](conn)
+	if err != nil {
+		return protocol.StyledScreen{}, err
+	}
+	if !resp.OK {
+		return protocol.StyledScreen{}, fmt.Errorf("%s", resp.Message)
+	}
+	return resp.Screen, nil
+}
+
 // WaitForControlSocket waits until the session's control socket answers. since
 // is the moment the caller asked for the daemon to start: only metadata written
 // after that point may declare the session dead, otherwise a freshly restarted

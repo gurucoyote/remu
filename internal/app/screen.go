@@ -16,14 +16,24 @@ import (
 
 func newScreenCmd() *cobra.Command {
 	var asJSON bool
+	var asAttrs bool
 	var watch bool
 	var watchInterval time.Duration
 
 	cmd := &cobra.Command{
 		Use:   "screen [session]",
 		Short: "Show the current rendered screen snapshot",
-		Args:  cobra.MaximumNArgs(1),
+		Long: "Plain output is the screen text, unchanged.\n\n" +
+			"--json prints the versioned schema from planning/screen-json-v1.md:\n" +
+			"size, cursor, alternate flag, text and spans with fg, bg, bold, reverse\n" +
+			"and underline.\n" +
+			"--attrs prints the same information as one line per screen row with the\n" +
+			"attributes in brackets in front of each run.",
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if asJSON && asAttrs {
+				return usageError("--json and --attrs cannot be combined")
+			}
 			sessionName, err := resolveSessionArg(args)
 			if err != nil {
 				return err
@@ -34,23 +44,33 @@ func newScreenCmd() *cobra.Command {
 			}
 
 			if watch {
-				return watchScreen(cmd, paths, sessionName, asJSON, watchInterval)
+				return watchScreen(cmd, paths, sessionName, asJSON, asAttrs, watchInterval)
+			}
+
+			if asJSON || asAttrs {
+				screen, err := loadStyledScreen(paths, sessionName)
+				if err != nil {
+					return err
+				}
+				if asJSON {
+					enc := json.NewEncoder(cmd.OutOrStdout())
+					enc.SetIndent("", "  ")
+					return enc.Encode(screen)
+				}
+				_, err = fmt.Fprint(cmd.OutOrStdout(), formatStyledScreen(screen))
+				return err
 			}
 
 			snapshot, err := loadScreenSnapshot(paths, sessionName)
 			if err != nil {
 				return err
 			}
-			if asJSON {
-				enc := json.NewEncoder(cmd.OutOrStdout())
-				enc.SetIndent("", "  ")
-				return enc.Encode(snapshot)
-			}
 			_, err = fmt.Fprint(cmd.OutOrStdout(), snapshot.Text)
 			return err
 		},
 	}
-	cmd.Flags().BoolVar(&asJSON, "json", false, "print the snapshot as JSON")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the screen as versioned JSON with spans")
+	cmd.Flags().BoolVar(&asAttrs, "attrs", false, "print one line per row with attribute runs")
 	cmd.Flags().BoolVar(&watch, "watch", false, "watch the screen snapshot for changes")
 	cmd.Flags().DurationVar(&watchInterval, "watch-interval", 250*time.Millisecond, "poll interval for --watch")
 	return cmd
@@ -80,7 +100,55 @@ func loadScreenSnapshot(paths session.Paths, sessionName string) (protocol.Scree
 	}, nil
 }
 
-func watchScreen(cmd *cobra.Command, paths session.Paths, sessionName string, asJSON bool, interval time.Duration) error {
+// loadStyledScreen is the same screen, with the attribute spans of the schema.
+func loadStyledScreen(paths session.Paths, sessionName string) (protocol.StyledScreen, error) {
+	if state, err := session.QueryStatus(paths, sessionName); err == nil && state.Running {
+		return session.QueryStyled(paths, sessionName)
+	}
+
+	meta, err := session.ReadMetadata(paths.MetaPath)
+	if err != nil {
+		return protocol.StyledScreen{}, fmt.Errorf("session %q is not running and no prior session data exists", sessionName)
+	}
+	styled, err := termstate.StyledFromEvents(paths.RecordPath, paths.EventsPath, meta.Rows, meta.Cols)
+	if err != nil {
+		return protocol.StyledScreen{}, err
+	}
+	return protocol.StyledScreen{
+		Version:   styled.Version,
+		Rows:      styled.Rows,
+		Cols:      styled.Cols,
+		CursorRow: styled.CursorRow,
+		CursorCol: styled.CursorCol,
+		Alternate: styled.Alternate,
+		Text:      styled.Text,
+		Spans:     toProtocolSpans(styled.Spans),
+		UpdatedAt: styled.UpdatedAt,
+	}, nil
+}
+
+func toProtocolSpans(spans []termstate.Span) []protocol.StyledSpan {
+	out := make([]protocol.StyledSpan, 0, len(spans))
+	for _, span := range spans {
+		out = append(out, protocol.StyledSpan{
+			Row:           span.Row,
+			Col:           span.Col,
+			Text:          span.Text,
+			Fg:            span.Fg,
+			Bg:            span.Bg,
+			Bold:          span.Bold,
+			Dim:           span.Dim,
+			Italic:        span.Italic,
+			Reverse:       span.Reverse,
+			Strikethrough: span.Strikethrough,
+			Underline:     span.Underline,
+			Link:          span.Link,
+		})
+	}
+	return out
+}
+
+func watchScreen(cmd *cobra.Command, paths session.Paths, sessionName string, asJSON, asAttrs bool, interval time.Duration) error {
 	if interval <= 0 {
 		interval = 250 * time.Millisecond
 	}
@@ -89,15 +157,24 @@ func watchScreen(cmd *cobra.Command, paths session.Paths, sessionName string, as
 	defer stop()
 
 	var last protocol.ScreenSnapshot
+	var lastStyled protocol.StyledScreen
 	var haveLast bool
 
 	render := func(snapshot protocol.ScreenSnapshot) error {
-		if asJSON {
-			data, err := json.MarshalIndent(snapshot, "", "  ")
+		if asJSON || asAttrs {
+			screen, err := loadStyledScreen(paths, sessionName)
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\n", data)
+			if asJSON {
+				data, err := json.MarshalIndent(screen, "", "  ")
+				if err != nil {
+					return err
+				}
+				_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\n", data)
+				return err
+			}
+			_, err = fmt.Fprint(cmd.OutOrStdout(), formatStyledScreen(screen))
 			return err
 		}
 		_, err := cmd.OutOrStdout().Write(termstate.RenderForTerminal(termstate.Snapshot{
@@ -117,7 +194,15 @@ func watchScreen(cmd *cobra.Command, paths session.Paths, sessionName string, as
 		if err != nil {
 			return err
 		}
-		if !haveLast || !sameSnapshot(last, snapshot) {
+		changed := !haveLast || !sameSnapshot(last, snapshot)
+		if changed && (asJSON || asAttrs) {
+			// The spans decide what changed visually, the text alone does not.
+			if screen, err := loadStyledScreen(paths, sessionName); err == nil {
+				changed = !sameStyledScreen(lastStyled, screen)
+				lastStyled = screen
+			}
+		}
+		if changed {
 			if err := render(snapshot); err != nil {
 				return err
 			}
@@ -145,4 +230,20 @@ func sameSnapshot(a, b protocol.ScreenSnapshot) bool {
 		a.CursorCol == b.CursorCol &&
 		a.Alternate == b.Alternate &&
 		a.Text == b.Text
+}
+
+func sameStyledScreen(a, b protocol.StyledScreen) bool {
+	if a.Rows != b.Rows || a.Cols != b.Cols || a.CursorRow != b.CursorRow ||
+		a.CursorCol != b.CursorCol || a.Alternate != b.Alternate || a.Text != b.Text {
+		return false
+	}
+	if len(a.Spans) != len(b.Spans) {
+		return false
+	}
+	for i := range a.Spans {
+		if a.Spans[i] != b.Spans[i] {
+			return false
+		}
+	}
+	return true
 }

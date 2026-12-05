@@ -355,6 +355,13 @@ func (rt *runtime) handleConn(conn net.Conn) {
 			return
 		}
 		_ = rt.handleScreenConn(conn)
+	case protocol.MessageStyledReq:
+		var req protocol.StyledRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			_ = sessionError(conn, "invalid styled screen request")
+			return
+		}
+		_ = rt.handleStyledConn(conn)
 	case protocol.MessageSend:
 		var req protocol.SendRequest
 		if err := json.Unmarshal(raw, &req); err != nil {
@@ -579,6 +586,43 @@ func (rt *runtime) handleScreenConn(conn net.Conn) error {
 			Text:      snapshot.Text,
 			UpdatedAt: snapshot.UpdatedAt,
 		},
+	})
+}
+
+func (rt *runtime) handleStyledConn(conn net.Conn) error {
+	defer conn.Close()
+	styled := rt.term.Styled()
+	screen := protocol.StyledScreen{
+		Version:   styled.Version,
+		Rows:      styled.Rows,
+		Cols:      styled.Cols,
+		CursorRow: styled.CursorRow,
+		CursorCol: styled.CursorCol,
+		Alternate: styled.Alternate,
+		Text:      styled.Text,
+		UpdatedAt: styled.UpdatedAt,
+		Spans:     make([]protocol.StyledSpan, 0, len(styled.Spans)),
+	}
+	for _, span := range styled.Spans {
+		screen.Spans = append(screen.Spans, protocol.StyledSpan{
+			Row:           span.Row,
+			Col:           span.Col,
+			Text:          span.Text,
+			Fg:            span.Fg,
+			Bg:            span.Bg,
+			Bold:          span.Bold,
+			Dim:           span.Dim,
+			Italic:        span.Italic,
+			Reverse:       span.Reverse,
+			Strikethrough: span.Strikethrough,
+			Underline:     span.Underline,
+			Link:          span.Link,
+		})
+	}
+	return json.NewEncoder(conn).Encode(protocol.StyledResponse{
+		Type:   protocol.MessageStyledResp,
+		OK:     true,
+		Screen: screen,
 	})
 }
 

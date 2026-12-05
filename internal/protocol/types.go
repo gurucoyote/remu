@@ -25,6 +25,8 @@ const (
 	MessageOutput     MessageType = "output"
 	MessageScreenReq  MessageType = "screen_req"
 	MessageScreenResp MessageType = "screen_resp"
+	MessageStyledReq  MessageType = "styled_req"
+	MessageStyledResp MessageType = "styled_resp"
 	MessageSend       MessageType = "send"
 	MessageSendResp   MessageType = "send_resp"
 	MessageError      MessageType = "error"
@@ -126,6 +128,47 @@ type ScreenResponse struct {
 	OK       bool           `json:"ok"`
 	Message  string         `json:"message,omitempty"`
 	Snapshot ScreenSnapshot `json:"snapshot"`
+}
+
+// StyledRequest asks for the screen with per-span attributes.
+type StyledRequest struct {
+	Type    MessageType `json:"type"`
+	Session string      `json:"session"`
+}
+
+type StyledSpan struct {
+	Row           int    `json:"row"`
+	Col           int    `json:"col"`
+	Text          string `json:"text"`
+	Fg            string `json:"fg,omitempty"`
+	Bg            string `json:"bg,omitempty"`
+	Bold          bool   `json:"bold,omitempty"`
+	Dim           bool   `json:"dim,omitempty"`
+	Italic        bool   `json:"italic,omitempty"`
+	Reverse       bool   `json:"reverse,omitempty"`
+	Strikethrough bool   `json:"strikethrough,omitempty"`
+	Underline     string `json:"underline,omitempty"`
+	Link          string `json:"link,omitempty"`
+}
+
+// StyledScreen is the versioned screen schema from planning/screen-json-v1.md.
+type StyledScreen struct {
+	Version   int          `json:"version"`
+	Rows      int          `json:"rows"`
+	Cols      int          `json:"cols"`
+	CursorRow int          `json:"cursor_row"`
+	CursorCol int          `json:"cursor_col"`
+	Alternate bool         `json:"alternate"`
+	Text      string       `json:"text"`
+	Spans     []StyledSpan `json:"spans"`
+	UpdatedAt time.Time    `json:"updated_at"`
+}
+
+type StyledResponse struct {
+	Type    MessageType  `json:"type"`
+	OK      bool         `json:"ok"`
+	Message string       `json:"message,omitempty"`
+	Screen  StyledScreen `json:"screen"`
 }
 
 type SendRequest struct {
