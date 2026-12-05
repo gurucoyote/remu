@@ -172,8 +172,9 @@ Folgerungen:
   Socket zu halten (remu-5c7, 64259d6).
 - README auf `bin/remu`, `start`, `send`, Exit-Codes (remu-91q, 97a08b6).
 
-Offen bleiben aus dem Zielbild: Warten auf Bedingung (remu-s1o), Aufzeichnung
-mit Zeitstempeln und Exit-Code (remu-a6e), Screen mit Attributen (remu-anv).
+Offen bleiben aus dem Zielbild: Screen mit Attributen und JSON-Schema (remu-anv).
+Warten (remu-s1o) und Aufzeichnung mit Zeitstempeln, Resize und Exit-Code
+(remu-a6e) sind am 05.12.2026 dazugekommen.
 
 ## Namenskandidaten (Bazaarat-Deck, 05.12.2026)
 
