@@ -28,6 +28,9 @@ func EnsureDir(path string) error {
 	return os.MkdirAll(path, 0o700)
 }
 
+// WriteMetadata replaces the metadata file atomically: the JSON is written to
+// a sibling temp file and renamed over the target, so a concurrent reader
+// never sees a half-written document (PID 0 would make kill stop nothing).
 func WriteMetadata(path string, meta Metadata) error {
 	if err := EnsureDir(filepath.Dir(path)); err != nil {
 		return err
@@ -36,7 +39,26 @@ func WriteMetadata(path string, meta Metadata) error {
 	if err != nil {
 		return fmt.Errorf("marshal metadata: %w", err)
 	}
-	return os.WriteFile(path, data, 0o600)
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".session-*.json")
+	if err != nil {
+		return fmt.Errorf("create metadata temp file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("write metadata temp file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close metadata temp file: %w", err)
+	}
+	if err := os.Chmod(tmpPath, 0o600); err != nil {
+		return fmt.Errorf("chmod metadata temp file: %w", err)
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return fmt.Errorf("replace metadata file: %w", err)
+	}
+	return nil
 }
 
 func ReadMetadata(path string) (Metadata, error) {

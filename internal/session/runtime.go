@@ -326,6 +326,13 @@ func (rt *runtime) handleConn(conn net.Conn) {
 			return
 		}
 		_ = rt.handleScreenConn(conn)
+	case protocol.MessageSend:
+		var req protocol.SendRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			_ = sessionError(conn, "invalid send request")
+			return
+		}
+		_ = rt.handleSendConn(conn, req)
 	default:
 		_ = sessionError(conn, "unsupported control message")
 	}
@@ -489,6 +496,37 @@ func (rt *runtime) handleResize(msg protocol.ResizeMessage) error {
 		}
 	}
 	return WriteMetadata(rt.paths.MetaPath, meta)
+}
+
+func (rt *runtime) handleSendConn(conn net.Conn, req protocol.SendRequest) error {
+	defer conn.Close()
+	if len(req.Payload) == 0 {
+		return sessionErrorCode(conn, "", "empty payload")
+	}
+
+	rt.mu.Lock()
+	running := rt.state.Running
+	controllerID := rt.state.ControllerClientID
+	ptmx := rt.ptmx
+	rt.mu.Unlock()
+
+	if !running || ptmx == nil {
+		return sessionErrorCode(conn, protocol.CodeSessionStopped, "session is not running")
+	}
+	// send never takes control: it writes into the PTY input only, so an
+	// attached controller keeps the session and is named on conflict.
+	if controllerID != "" && !req.Force {
+		return sessionErrorCode(conn, protocol.CodeControllerConflict, controllerID)
+	}
+	written, err := ptmx.Write(req.Payload)
+	if err != nil {
+		return sessionError(conn, fmt.Sprintf("write input: %v", err))
+	}
+	return json.NewEncoder(conn).Encode(protocol.SendResponse{
+		Type:  protocol.MessageSendResp,
+		OK:    true,
+		Bytes: written,
+	})
 }
 
 func (rt *runtime) handleScreenConn(conn net.Conn) error {
@@ -804,8 +842,13 @@ func (rt *runtime) metadataLocked() Metadata {
 }
 
 func sessionError(conn net.Conn, msg string) error {
+	return sessionErrorCode(conn, "", msg)
+}
+
+func sessionErrorCode(conn net.Conn, code, msg string) error {
 	return json.NewEncoder(conn).Encode(protocol.ErrorMessage{
 		Type:    protocol.MessageError,
+		Code:    code,
 		Message: msg,
 	})
 }

@@ -8,17 +8,24 @@ import (
 
 func NewRootCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "remu",
-		Short: "Shared PTY/session prototype",
-		Long:  "remu is a Go prototype for shared PTY sessions with explicit handoff and durable replay.",
-		Args:  cobra.ArbitraryArgs,
-		RunE:  runAttachOrCreate,
+		Use:           "remu",
+		Short:         "Shared PTY/session prototype",
+		Long:          "remu is a Go prototype for shared PTY sessions with explicit handoff and durable replay.",
+		Args:          cobra.ArbitraryArgs,
+		RunE:          runAttachOrCreate,
+		SilenceErrors: true,
+		SilenceUsage:  true,
 	}
+
+	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return &ExitError{Code: ExitCodeUsage, Err: err}
+	})
 
 	cmd.AddCommand(
 		newNewCmd(),
 		newAttachCmd(),
 		newStartCmd(),
+		newSendCmd(),
 		newDaemonCmd(),
 		newListCmd(),
 		newStatusCmd(),

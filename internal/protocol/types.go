@@ -25,7 +25,15 @@ const (
 	MessageOutput     MessageType = "output"
 	MessageScreenReq  MessageType = "screen_req"
 	MessageScreenResp MessageType = "screen_resp"
+	MessageSend       MessageType = "send"
+	MessageSendResp   MessageType = "send_resp"
 	MessageError      MessageType = "error"
+)
+
+// Error codes carried in ErrorMessage.Code. Clients map them to exit codes.
+const (
+	CodeSessionStopped     = "session_stopped"
+	CodeControllerConflict = "controller_conflict"
 )
 
 type Size struct {
@@ -120,8 +128,23 @@ type ScreenResponse struct {
 	Snapshot ScreenSnapshot `json:"snapshot"`
 }
 
+type SendRequest struct {
+	Type    MessageType `json:"type"`
+	Session string      `json:"session"`
+	Payload []byte      `json:"payload"`
+	Force   bool        `json:"force"`
+}
+
+type SendResponse struct {
+	Type    MessageType `json:"type"`
+	OK      bool        `json:"ok"`
+	Message string      `json:"message,omitempty"`
+	Bytes   int         `json:"bytes"`
+}
+
 type ErrorMessage struct {
 	Type    MessageType `json:"type"`
+	Code    string      `json:"code,omitempty"`
 	Message string      `json:"message"`
 }
 
