@@ -1,7 +1,7 @@
 package session
 
 import (
-	"github.com/esar/tools/go/ptyshare/internal/protocol"
+	"github.com/gurucoyote/remu/internal/protocol"
 	"golang.org/x/term"
 )
 

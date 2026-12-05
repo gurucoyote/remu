@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/esar/tools/go/ptyshare/internal/protocol"
-	"github.com/esar/tools/go/ptyshare/internal/session"
+	"github.com/gurucoyote/remu/internal/protocol"
+	"github.com/gurucoyote/remu/internal/session"
 )
 
 func chooseClientID(explicit string) string {
@@ -30,10 +30,10 @@ func resolveSessionArg(args []string) (string, error) {
 	if len(args) > 0 && args[0] != "" {
 		return args[0], nil
 	}
-	if current := os.Getenv("PTYSHARE_SESSION"); current != "" {
+	if current := os.Getenv("REMU_SESSION"); current != "" {
 		return current, nil
 	}
-	return "", fmt.Errorf("session name is required unless PTYSHARE_SESSION is set")
+	return "", fmt.Errorf("session name is required unless REMU_SESSION is set")
 }
 
 func resolveControlTarget(state protocol.Status, explicit string) (string, error) {

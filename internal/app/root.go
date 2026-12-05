@@ -8,9 +8,9 @@ import (
 
 func NewRootCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "ptyshare",
+		Use:   "remu",
 		Short: "Shared PTY/session prototype",
-		Long:  "ptyshare is a Go prototype for shared PTY sessions with explicit handoff and durable replay.",
+		Long:  "remu is a Go prototype for shared PTY sessions with explicit handoff and durable replay.",
 		Args:  cobra.ArbitraryArgs,
 		RunE:  runAttachOrCreate,
 	}

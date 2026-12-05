@@ -1,7 +1,7 @@
 # Review Mode V0
 
 Date: 2026-03-26
-Scope: first text-only review operations on top of `ptyshare` screen snapshots
+Scope: first text-only review operations on top of `remu` screen snapshots
 
 ## Purpose
 

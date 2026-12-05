@@ -45,7 +45,7 @@ func TestPrepareCommandInjectsBashPromptRC(t *testing.T) {
 	}
 	if got := string(content); got == "" || !containsAll(got,
 		". \"$HOME/.bashrc\"",
-		"[pty:${PTYSHARE_SESSION}]",
+		"[remu:${REMU_SESSION}]",
 	) {
 		t.Fatalf("injected rcfile missing expected prompt content:\n%s", got)
 	}
@@ -82,8 +82,8 @@ func TestPrepareCommandInjectsShEnv(t *testing.T) {
 		t.Fatalf("read injected sh env: %v", err)
 	}
 	if got := string(content); got == "" || !containsAll(got,
-		"PTYSHARE_ORIG_ENV",
-		"[pty:${PTYSHARE_SESSION}]",
+		"REMU_ORIG_ENV",
+		"[remu:${REMU_SESSION}]",
 	) {
 		t.Fatalf("injected sh env missing expected prompt content:\n%s", got)
 	}
@@ -123,8 +123,8 @@ func TestBuildChildEnvNormalizesDumbTerm(t *testing.T) {
 	if !containsEnv(env, "TERM="+defaultTerm) {
 		t.Fatalf("expected TERM=%s in child env, got %#v", defaultTerm, env)
 	}
-	if !containsEnv(env, "PTYSHARE_SESSION=codex") {
-		t.Fatalf("expected PTYSHARE_SESSION in child env, got %#v", env)
+	if !containsEnv(env, "REMU_SESSION=codex") {
+		t.Fatalf("expected REMU_SESSION in child env, got %#v", env)
 	}
 	if !containsEnv(env, "LINES=24") || !containsEnv(env, "COLUMNS=80") {
 		t.Fatalf("expected size env in child env, got %#v", env)

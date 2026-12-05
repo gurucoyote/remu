@@ -3,7 +3,7 @@ package app
 import (
 	"testing"
 
-	"github.com/esar/tools/go/ptyshare/internal/protocol"
+	"github.com/gurucoyote/remu/internal/protocol"
 )
 
 func TestSnapshotLineDefaultsToCursorLine(t *testing.T) {

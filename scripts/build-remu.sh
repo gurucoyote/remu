@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="/root/esar"
-SRC_DIR="$ROOT/tools/go/ptyshare"
-BIN_DIR="$ROOT/tools/go/bin"
-OUT="$BIN_DIR/ptyshare"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SRC_DIR="$ROOT"
+BIN_DIR="$ROOT/bin"
+OUT="$BIN_DIR/remu"
 
 mkdir -p "$BIN_DIR"
 
 cd "$SRC_DIR"
-go build -o "$OUT" ./cmd/ptyshare
+go build -o "$OUT" ./cmd/remu
 
 echo "built $OUT"

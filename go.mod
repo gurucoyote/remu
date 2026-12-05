@@ -1,4 +1,4 @@
-module github.com/esar/tools/go/ptyshare
+module github.com/gurucoyote/remu
 
 go 1.25.1
 

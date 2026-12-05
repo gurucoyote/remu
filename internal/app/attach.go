@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/esar/tools/go/ptyshare/internal/session"
+	"github.com/gurucoyote/remu/internal/session"
 )
 
 func newAttachCmd() *cobra.Command {
@@ -41,7 +41,7 @@ func newAttachCmd() *cobra.Command {
 				return fmt.Errorf("session %q is not running and no prior session data exists", sessionName)
 			}
 
-			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "ptyshare: replaying previous session %q\n", sessionName); err != nil {
+			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "remu: replaying previous session %q\n", sessionName); err != nil {
 				return err
 			}
 			if err := replaySessionRecord(cmd.OutOrStdout(), paths.RecordPath); err != nil {

@@ -1,11 +1,11 @@
 # Terminal Emulator Evaluation
 
 Date: 2026-03-26
-Project: `tools/go/ptyshare`
+Project: `tools/go/remu`
 
 ## Why evaluate now
 
-`ptyshare` has reached the point where the current `termstate` layer is no longer a harmless prototype detail.
+`remu` has reached the point where the current `termstate` layer is no longer a harmless prototype detail.
 
 Current issues:
 
@@ -15,7 +15,7 @@ Current issues:
 
 So the question is no longer whether to evaluate alternatives, but which alternative is the best next adapter target.
 
-## Current `ptyshare` contract
+## Current `remu` contract
 
 The current emulator integration only needs to satisfy a relatively small public contract:
 
@@ -37,7 +37,7 @@ The existing integration tests assert behavior around:
 - command-line prompt teardown
 - search prompt / jump behavior
 
-That means any swap must be judged against real `ptyshare` behavior, not just library API shape.
+That means any swap must be judged against real `remu` behavior, not just library API shape.
 
 ## Evaluation criteria
 
@@ -48,19 +48,19 @@ Priority order:
 3. cursor position and alt-screen state
 4. resize support
 5. terminal replies through a public hook
-6. fit with current `ptyshare` tests
+6. fit with current `remu` tests
 7. long-term suitability for review / screen-reader features
 
 ## Candidate 1: `github.com/danielgatis/go-headless-term`
 
 ### Strengths
 
-- very direct fit for the current `ptyshare` contract
+- very direct fit for the current `remu` contract
 - `Terminal.String()` already returns visible screen content as plain text
 - `CursorPos()` and `IsAlternateScreen()` are exported
 - `Snapshot()` exists if richer review data is needed later
 - `WithPTYWriter(...)` / `SetPTYWriter(...)` provide an explicit response path for terminal replies
-- many operations that `ptyshare` currently patches manually are already exported on the terminal itself
+- many operations that `remu` currently patches manually are already exported on the terminal itself
 
 ### Local spike result
 
@@ -76,7 +76,7 @@ That means it can already replace at least the most important parts of `query.go
 
 - the library is scoped as a headless VT220-style terminal, not a promise of full xterm behavior
 - it may still fall short on some `vim` edge cases
-- if `ptyshare` later needs very specific xterm/private-mode behavior, additional gaps may appear
+- if `remu` later needs very specific xterm/private-mode behavior, additional gaps may appear
 
 ### Migration shape
 
@@ -85,7 +85,7 @@ This looks like the lowest-risk first adapter:
 - replace current `Model` internals with `headless-term`
 - remove most of the `unsafe` access layer
 - route terminal replies through `PTYWriter`
-- keep `ptyshare`'s current snapshot struct as an adapter boundary
+- keep `remu`'s current snapshot struct as an adapter boundary
 
 ## Candidate 2: `github.com/charmbracelet/x/vt`
 
@@ -94,7 +94,7 @@ This looks like the lowest-risk first adapter:
 - richer emulator surface than the current `govte` wrapper
 - exported cell access, cursor position, alt-screen state, render/string output
 - explicit handler registration for CSI / DCS / OSC / ESC
-- likely stronger long-term fit if `ptyshare` grows toward more advanced observer tooling
+- likely stronger long-term fit if `remu` grows toward more advanced observer tooling
 
 ### Risks
 
@@ -107,7 +107,7 @@ This looks like the lowest-risk first adapter:
 
 This looks like the higher-upside but higher-uncertainty option:
 
-- stronger long-term candidate if `ptyshare` later needs deeper terminal semantics
+- stronger long-term candidate if `remu` later needs deeper terminal semantics
 - weaker immediate fit for a fast removal of `unsafe` and `query.go`
 
 ## Candidate 3: `github.com/hinshun/vt10x`
@@ -119,7 +119,7 @@ This looks like the higher-upside but higher-uncertainty option:
 ### Weaknesses
 
 - older/smaller ecosystem signal
-- less clear migration path from current `ptyshare` needs
+- less clear migration path from current `remu` needs
 - no strong reason to prefer it over the first two candidates
 
 ## Candidate 4: stay on `govte`
@@ -146,8 +146,8 @@ After the deeper evaluation, the recommended order is:
 
 Reason:
 
-- `go-headless-term` matches the current `ptyshare` snapshot contract more directly
-- it already exposes the reply path `ptyshare` needs
+- `go-headless-term` matches the current `remu` snapshot contract more directly
+- it already exposes the reply path `remu` needs
 - it offers the fastest path to deleting `unsafe` and shrinking `query.go`
 - `x/vt` still looks promising, but as the more ambitious second move, not the first one
 
@@ -176,7 +176,7 @@ This evaluation is not yet a commitment to a full screen-reader architecture cha
 The immediate goal is much smaller:
 
 - replace the fragile emulator seam with a more defensible one
-- preserve the current `ptyshare` user-facing behavior
+- preserve the current `remu` user-facing behavior
 - make later review/screen-reader work safer to build on
 
 ## Spike outcome
@@ -188,7 +188,7 @@ Outcome:
 
 - `govte` was removed from the `termstate` core
 - `unsafe` / reflection access in `internal/termstate/model.go` was deleted
-- the existing `ptyshare` unit and integration suite stayed green
+- the existing `remu` unit and integration suite stayed green
 
 At this point the evaluation is no longer hypothetical:
 
@@ -204,13 +204,13 @@ Current boundary after the first follow-up pass:
 
 Reason:
 
-- `go-headless-term` identifies itself as VT220 (`ESC[?62;c`) through its public handler, which does not match the previous `ptyshare` `ESC[>...c` contract for `ESC[>c`
-- OSC 10/11 reply behavior is not yet proven strongly enough against the current `ptyshare` expectations
+- `go-headless-term` identifies itself as VT220 (`ESC[?62;c`) through its public handler, which does not match the previous `remu` `ESC[>...c` contract for `ESC[>c`
+- OSC 10/11 reply behavior is not yet proven strongly enough against the current `remu` expectations
 
 So the correct near-term move is not "move all replies into the emulator". It is:
 
 - keep the response shim narrow
-- only migrate reply classes into the emulator when tests prove the behavior matches what `ptyshare` wants
+- only migrate reply classes into the emulator when tests prove the behavior matches what `remu` wants
 
 This boundary is now covered by runtime tests:
 

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 )
 
-const toolName = "ptyshare"
+const toolName = "remu"
 
 type Paths struct {
 	BaseDir    string

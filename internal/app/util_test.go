@@ -3,7 +3,7 @@ package app
 import "testing"
 
 func TestResolveSessionArgPrefersExplicitArg(t *testing.T) {
-	t.Setenv("PTYSHARE_SESSION", "current")
+	t.Setenv("REMU_SESSION", "current")
 
 	got, err := resolveSessionArg([]string{"explicit"})
 	if err != nil {
@@ -15,7 +15,7 @@ func TestResolveSessionArgPrefersExplicitArg(t *testing.T) {
 }
 
 func TestResolveSessionArgFallsBackToCurrentSession(t *testing.T) {
-	t.Setenv("PTYSHARE_SESSION", "current")
+	t.Setenv("REMU_SESSION", "current")
 
 	got, err := resolveSessionArg(nil)
 	if err != nil {
@@ -27,9 +27,9 @@ func TestResolveSessionArgFallsBackToCurrentSession(t *testing.T) {
 }
 
 func TestResolveSessionArgErrorsWithoutArgOrEnv(t *testing.T) {
-	t.Setenv("PTYSHARE_SESSION", "")
+	t.Setenv("REMU_SESSION", "")
 
 	if _, err := resolveSessionArg(nil); err == nil {
-		t.Fatal("expected error without explicit session or PTYSHARE_SESSION")
+		t.Fatal("expected error without explicit session or REMU_SESSION")
 	}
 }

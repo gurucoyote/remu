@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/esar/tools/go/ptyshare/internal/protocol"
+	"github.com/gurucoyote/remu/internal/protocol"
 )
 
 type testDaemon struct {
@@ -331,7 +331,7 @@ func TestIntegrationTerminalQueriesDoNotLeakToClients(t *testing.T) {
 
 	time.Sleep(300 * time.Millisecond)
 	if !c1.outputContains("\x1b[6n") {
-		t.Fatal("expected cursor-position query to remain visible until ptyshare handles it safely")
+		t.Fatal("expected cursor-position query to remain visible until remu handles it safely")
 	}
 }
 
@@ -843,12 +843,12 @@ func TestIntegrationQueryScreenTracksVimInsertModeRedraw(t *testing.T) {
 		return strings.Contains(snapshot.Text, "alpha") && strings.Contains(snapshot.Text, "beta")
 	})
 
-	if err := c1.sendInput("Goinserted through ptyshare"); err != nil {
+	if err := c1.sendInput("Goinserted through remu"); err != nil {
 		t.Fatalf("sendInput vim insert text: %v", err)
 	}
 
 	insertSnapshot := waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
-		return strings.Contains(snapshot.Text, "inserted through ptyshare")
+		return strings.Contains(snapshot.Text, "inserted through remu")
 	})
 	if !strings.Contains(insertSnapshot.Text, "-- INSERT --") {
 		t.Fatalf("expected insert mode indicator in snapshot %q", insertSnapshot.Text)
@@ -859,7 +859,7 @@ func TestIntegrationQueryScreenTracksVimInsertModeRedraw(t *testing.T) {
 	}
 
 	normalSnapshot := waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
-		return strings.Contains(snapshot.Text, "inserted through ptyshare") && !strings.Contains(snapshot.Text, "-- INSERT --")
+		return strings.Contains(snapshot.Text, "inserted through remu") && !strings.Contains(snapshot.Text, "-- INSERT --")
 	})
 	if normalSnapshot.CursorRow < 2 {
 		t.Fatalf("unexpected cursor row after leaving insert mode: %d", normalSnapshot.CursorRow)
@@ -1079,19 +1079,19 @@ func TestIntegrationQueryScreenTracksBusyboxViEditFlow(t *testing.T) {
 		return strings.Contains(snapshot.Text, "alpha") && strings.Contains(snapshot.Text, "beta")
 	})
 
-	if err := c1.sendInput("Goadded from ptyshare"); err != nil {
+	if err := c1.sendInput("Goadded from remu"); err != nil {
 		t.Fatalf("sendInput vi insert: %v", err)
 	}
 
 	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
-		return strings.Contains(snapshot.Text, "added from ptyshare")
+		return strings.Contains(snapshot.Text, "added from remu")
 	})
 
 	if err := c1.sendInput("\x1b"); err != nil {
 		t.Fatalf("sendInput vi escape: %v", err)
 	}
 	snapshot := waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
-		return strings.Contains(snapshot.Text, "added from ptyshare")
+		return strings.Contains(snapshot.Text, "added from remu")
 	})
 	if snapshot.CursorRow < 2 {
 		t.Fatalf("unexpected cursor row after vi edit: %d", snapshot.CursorRow)
@@ -1100,7 +1100,7 @@ func TestIntegrationQueryScreenTracksBusyboxViEditFlow(t *testing.T) {
 
 // shortTempRoot keeps the test cache root short enough for the Unix socket
 // paths built under it. Test session sockets append
-// "cache/ptyshare/sessions/<name>/control.sock" to the root, and Unix socket
+// "cache/remu/sessions/<name>/control.sock" to the root, and Unix socket
 // paths are limited to roughly 107 bytes, so a deep TMPDIR would make every
 // daemon start fail with a path-length error.
 func shortTempRoot() string {

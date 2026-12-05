@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/esar/tools/go/ptyshare/internal/protocol"
+	"github.com/gurucoyote/remu/internal/protocol"
 )
 
 const (
@@ -119,7 +119,7 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 	fmt.Fprintln(os.Stderr, "controls: Ctrl-G c take control, Ctrl-G r release, Ctrl-G d detach")
 	fmt.Fprintln(os.Stderr, "fallback controls: Ctrl-\\ detach, Ctrl-] take control, Ctrl-/ release control")
 	if resp.Message != "" {
-		fmt.Fprintf(os.Stderr, "ptyshare: %s\n", resp.Message)
+		fmt.Fprintf(os.Stderr, "remu: %s\n", resp.Message)
 	}
 
 	oldState, err := term.MakeRaw(int(os.Stdin.Fd()))
@@ -297,7 +297,7 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 			if err := json.Unmarshal(raw, &msg); err != nil {
 				return err
 			}
-			fmt.Fprintf(os.Stderr, "ptyshare: %s\n", msg.Message)
+			fmt.Fprintf(os.Stderr, "remu: %s\n", msg.Message)
 		default:
 			return nil
 		}

@@ -5,7 +5,7 @@ import (
 	"net"
 	"time"
 
-	"github.com/esar/tools/go/ptyshare/internal/protocol"
+	"github.com/gurucoyote/remu/internal/protocol"
 )
 
 func SendAcquire(paths Paths, sessionName, clientID string, force bool) error {

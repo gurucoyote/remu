@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/esar/tools/go/ptyshare/internal/session"
+	"github.com/gurucoyote/remu/internal/session"
 )
 
 func newStartCmd() *cobra.Command {

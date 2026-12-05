@@ -15,9 +15,9 @@ import (
 
 	"github.com/creack/pty"
 
-	"github.com/esar/tools/go/ptyshare/internal/control"
-	"github.com/esar/tools/go/ptyshare/internal/protocol"
-	"github.com/esar/tools/go/ptyshare/internal/termstate"
+	"github.com/gurucoyote/remu/internal/control"
+	"github.com/gurucoyote/remu/internal/protocol"
+	"github.com/gurucoyote/remu/internal/termstate"
 )
 
 type Config struct {
@@ -164,7 +164,7 @@ func (rt *runtime) prepareCommand(command []string) ([]string, []string, error) 
 		}
 		extraEnv := []string{"ENV=" + envPath}
 		if original := os.Getenv("ENV"); original != "" {
-			extraEnv = append(extraEnv, "PTYSHARE_ORIG_ENV="+original)
+			extraEnv = append(extraEnv, "REMU_ORIG_ENV="+original)
 		}
 		return command, extraEnv, nil
 	default:
@@ -178,7 +178,7 @@ func buildChildEnv(sessionName string, rows, cols int, extraEnv ...string) []str
 	if term == "" || term == "dumb" {
 		env = upsertEnv(env, "TERM", defaultTerm)
 	}
-	env = upsertEnv(env, "PTYSHARE_SESSION", sessionName)
+	env = upsertEnv(env, "REMU_SESSION", sessionName)
 	env = upsertEnv(env, "LINES", fmt.Sprintf("%d", rows))
 	env = upsertEnv(env, "COLUMNS", fmt.Sprintf("%d", cols))
 	for _, kv := range extraEnv {
@@ -216,12 +216,12 @@ func upsertEnv(env []string, key, value string) []string {
 func (rt *runtime) writeInjectedBashRC() (string, error) {
 	rcPath := filepath.Join(rt.paths.SessionDir, "bashrc.injected")
 	content := strings.Join([]string{
-		"# ptyshare injected bashrc",
+		"# remu injected bashrc",
 		"if [ -f /etc/bash.bashrc ]; then . /etc/bash.bashrc; fi",
 		"if [ -f \"$HOME/.bashrc\" ]; then . \"$HOME/.bashrc\"; fi",
 		"case \"$PS1\" in",
-		"  \"[pty:${PTYSHARE_SESSION}] \"*) ;;",
-		"  *) PS1=\"[pty:${PTYSHARE_SESSION}] ${PS1}\" ;;",
+		"  \"[remu:${REMU_SESSION}] \"*) ;;",
+		"  *) PS1=\"[remu:${REMU_SESSION}] ${PS1}\" ;;",
 		"esac",
 		"",
 	}, "\n")
@@ -234,11 +234,11 @@ func (rt *runtime) writeInjectedBashRC() (string, error) {
 func (rt *runtime) writeInjectedShEnv() (string, error) {
 	envPath := filepath.Join(rt.paths.SessionDir, "shenv.injected")
 	content := strings.Join([]string{
-		"# ptyshare injected sh env",
-		"if [ -n \"$PTYSHARE_ORIG_ENV\" ] && [ -f \"$PTYSHARE_ORIG_ENV\" ]; then . \"$PTYSHARE_ORIG_ENV\"; fi",
+		"# remu injected sh env",
+		"if [ -n \"$REMU_ORIG_ENV\" ] && [ -f \"$REMU_ORIG_ENV\" ]; then . \"$REMU_ORIG_ENV\"; fi",
 		"case \"$PS1\" in",
-		"  \"[pty:${PTYSHARE_SESSION}] \"*) ;;",
-		"  *) PS1=\"[pty:${PTYSHARE_SESSION}] ${PS1:-\\$ }\" ;;",
+		"  \"[remu:${REMU_SESSION}] \"*) ;;",
+		"  *) PS1=\"[remu:${REMU_SESSION}] ${PS1:-\\$ }\" ;;",
 		"esac",
 		"",
 	}, "\n")

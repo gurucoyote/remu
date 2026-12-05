@@ -3,7 +3,7 @@ package main
 import (
 	"log"
 
-	"github.com/esar/tools/go/ptyshare/internal/app"
+	"github.com/gurucoyote/remu/internal/app"
 )
 
 func main() {

@@ -14,7 +14,7 @@ func newPromptCmd() *cobra.Command {
 		Use:   "prompt",
 		Short: "Print a prompt marker for shared sessions",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			name := os.Getenv("PTYSHARE_SESSION")
+			name := os.Getenv("REMU_SESSION")
 			if name == "" {
 				return nil
 			}
@@ -23,6 +23,6 @@ func newPromptCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&format, "format", "[pty:%s] ", "printf-style format for the session marker")
+	cmd.Flags().StringVar(&format, "format", "[remu:%s] ", "printf-style format for the session marker")
 	return cmd
 }

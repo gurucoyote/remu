@@ -1,4 +1,4 @@
-# ptyshare Next Commands And Recent Fixes
+# remu Next Commands And Recent Fixes
 
 Date: 2026-03-26
 Scope: follow-up command roadmap after Gate 1 usability fixes
@@ -55,12 +55,12 @@ Current behavior:
 
 Previous behavior:
 
-- no explicit command for "am I inside a ptyshare session?"
+- no explicit command for "am I inside a remu session?"
 
 Current behavior:
 
 - `current` prints the active shared session name
-- `PTYSHARE_SESSION` is also set inside the shared shell
+- `REMU_SESSION` is also set inside the shared shell
 
 ### 5. `new` startup race
 
@@ -79,15 +79,15 @@ The target is a command-centric model closer to `tmux new` / `tmux attach` than 
 Current workflow:
 
 ```sh
-ptyshare new shared
-ptyshare attach shared
-ptyshare control shared
-ptyshare detach shared
-ptyshare release shared
-ptyshare current
-ptyshare status shared
-ptyshare replay shared
-ptyshare kill shared
+remu new shared
+remu attach shared
+remu control shared
+remu detach shared
+remu release shared
+remu current
+remu status shared
+remu replay shared
+remu kill shared
 ```
 
 Interactive keystrokes still exist as convenience, but they are not the primary UX.
