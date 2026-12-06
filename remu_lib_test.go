@@ -127,3 +127,36 @@ func TestChildEndsWithTheHarness(t *testing.T) {
 	os.Stdout.WriteString("child-pid: " + strconv.Itoa(status.PID) + "\n")
 	select {}
 }
+
+// The intended child: the akmesh shell under the library daemon, with all the
+// sharing that comes with it.
+func TestLibraryStartsWithTheAkmeshShell(t *testing.T) {
+	const shell = "/root/akmesh/akmesh-shell"
+	if _, err := os.Stat(shell); err != nil {
+		t.Skip("akmesh-shell is not built here")
+	}
+	dir, err := os.MkdirTemp("/tmp", "remu-akmesh-")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+	s, err := remu.Start(remu.Config{Name: "akmesh", Command: []string{shell, "sh"}, CacheHome: dir})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Stop() })
+	if err := s.Send("echo kette-ok"); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if _, err := s.WaitText(context.Background(), "kette-ok", 5*time.Second); err != nil {
+		t.Fatalf("WaitText: %v", err)
+	}
+	snap, err := s.Screen()
+	if err != nil {
+		t.Fatalf("Screen: %v", err)
+	}
+	if !strings.Contains(snap.Text, "echo kette-ok") {
+		t.Fatalf("the screen does not show the typed command: %q", snap.Text)
+	}
+}
