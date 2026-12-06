@@ -58,9 +58,15 @@ func SetSocketOverride(socketPath string) {
 func SocketOverride() string { return socketOverride }
 
 func DefaultBaseDir() (string, error) {
+	// A harness may run without HOME (bare userland, chroot), where UserCacheDir
+	// fails. REMU_CACHE_HOME names the base explicitly; it is the same directory
+	// XDG_CACHE_HOME would be.
+	if base := os.Getenv("REMU_CACHE_HOME"); base != "" {
+		return filepath.Join(base, toolName, "sessions"), nil
+	}
 	base, err := os.UserCacheDir()
 	if err != nil {
-		return "", fmt.Errorf("resolve user cache dir: %w", err)
+		return "", fmt.Errorf("resolve user cache dir (set REMU_CACHE_HOME to name one): %w", err)
 	}
 	return filepath.Join(base, toolName, "sessions"), nil
 }
