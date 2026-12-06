@@ -66,7 +66,7 @@ func newReplayCmd() *cobra.Command {
 }
 
 func replayTiming(cmd *cobra.Command, paths session.Paths) error {
-	events, err := stream.ReadEvents(paths.EventsPath)
+	events, err := stream.ReadEventsWithOutput(paths.EventsPath, paths.RecordPath)
 	if err != nil {
 		return err
 	}
@@ -100,7 +100,7 @@ func replayTiming(cmd *cobra.Command, paths session.Paths) error {
 }
 
 func replaySteps(cmd *cobra.Command, paths session.Paths, sessionName string) error {
-	events, err := stream.ReadEvents(paths.EventsPath)
+	events, err := stream.ReadEventsWithOutput(paths.EventsPath, paths.RecordPath)
 	if err != nil {
 		return err
 	}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gurucoyote/remu/internal/protocol"
+	"github.com/gurucoyote/remu/internal/termstate"
 )
 
 type testDaemon struct {
@@ -1630,4 +1631,47 @@ func tailLines(data []byte, n int) string {
 		lines = lines[len(lines)-n:]
 	}
 	return strings.Join(lines, "\n")
+}
+
+// Output events carry offset and length instead of the bytes themselves; the
+// event file must stay small and a stopped session must still rebuild its
+// screen from the raw stream alone.
+func TestIntegrationOutputEventsPointIntoTheRecording(t *testing.T) {
+	setTempCacheHome(t)
+
+	td := startTestDaemon(t, uniqueTestSessionName("events-offset-int"), []string{"/bin/sh", "-c", "printf 'hallo welt\\n'; sleep 5"}, true)
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return strings.Contains(snapshot.Text, "hallo welt")
+	})
+	td.stop(t)
+
+	events, err := os.ReadFile(td.paths.EventsPath)
+	if err != nil {
+		t.Fatalf("ReadFile events: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(events)), "\n")
+	outputs := 0
+	for _, line := range lines {
+		if !strings.Contains(line, `"type":"output"`) {
+			continue
+		}
+		outputs++
+		if !strings.Contains(line, `"offset"`) || !strings.Contains(line, `"length"`) {
+			t.Fatalf("output event %q lacks offset/length", line)
+		}
+		if strings.Contains(line, `"payload"`) {
+			t.Fatalf("output event %q still carries the bytes inline", line)
+		}
+	}
+	if outputs == 0 {
+		t.Fatal("no output events recorded; the test proves nothing")
+	}
+
+	snapshot, err := termstate.SnapshotFromEvents(td.paths.RecordPath, td.paths.EventsPath, 24, 80)
+	if err != nil {
+		t.Fatalf("SnapshotFromEvents: %v", err)
+	}
+	if !strings.Contains(snapshot.Text, "hallo welt") {
+		t.Fatalf("rebuilt screen %q lacks the output", snapshot.Text)
+	}
 }

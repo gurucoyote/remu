@@ -320,6 +320,11 @@ works without client ids. If a viewer takes control temporarily, a later
 - `stream.rec` is the raw byte stream, unchanged, for measurements
 - `events.jsonl` is the second truth: every output chunk with its timestamp,
   every `resize` with rows and cols, and the `exit` with the child's code
+- output events store an offset and a length into `stream.rec` instead of the
+  bytes themselves (measured: a 1 MB recording with 3,632-byte chunks left an
+  event file of 25 KB instead of 1.4 MB); old event files keep their inline
+  payloads and are read the same way, and an offset past the end of the
+  recording is an error rather than a silently short screen
 - the recording stops at `--record-max` bytes (64 MiB by default, `0` records
   everything): the session keeps running, clients keep receiving output, one
   `record_cap` event and a `daemon.log` line say where the file ended; pass the

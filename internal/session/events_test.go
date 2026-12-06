@@ -65,7 +65,7 @@ func TestIntegrationEventsRecordResizeAndExit(t *testing.T) {
 		t.Fatalf("daemon did not exit; screen: %q", snapshot.Text)
 	}
 
-	events, err := stream.ReadEvents(td.paths.EventsPath)
+	events, err := stream.ReadEventsWithOutput(td.paths.EventsPath, td.paths.RecordPath)
 	if err != nil {
 		t.Fatalf("ReadEvents: %v", err)
 	}

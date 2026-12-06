@@ -69,6 +69,10 @@ type runtime struct {
 	// read by the PTY loop so no further output events are written either.
 	recordLimit  int64
 	recordCapped bool
+	// recordQueued is the offset the next recorded chunk will get. It is only
+	// touched by the PTY reader, which is also the only producer of recordCh,
+	// so the event file never needs a second source of truth for offsets.
+	recordQueued int64
 	recordDone   chan struct{}
 	term         *termstate.Model
 	queries      terminalQueryResponder
@@ -834,14 +838,7 @@ func (rt *runtime) capturePTY() {
 			chunk := append([]byte(nil), buf[:n]...)
 			filtered, replies := rt.queries.Process(chunk)
 			rt.term.Feed(chunk)
-			if !rt.recordingCapped() {
-				rt.writeEvent(stream.RecordEvent{
-					Type:      stream.EventOutput,
-					Timestamp: time.Now(),
-					Payload:   chunk,
-				})
-			}
-			rt.recordCh <- append([]byte(nil), chunk...)
+			rt.recordOutput(chunk)
 			for _, reply := range replies {
 				_, _ = rt.ptmx.Write(reply)
 			}
@@ -872,18 +869,6 @@ func (rt *runtime) capturePTY() {
 func (rt *runtime) writeRecordLoop() {
 	defer close(rt.recordDone)
 	for chunk := range rt.recordCh {
-		rt.mu.Lock()
-		capped := rt.recordCapped
-		limit := rt.recordLimit
-		recorded := rt.state.BytesRecorded
-		rt.mu.Unlock()
-		if capped || (limit > 0 && recorded >= limit) {
-			rt.cutRecording()
-			continue
-		}
-		if limit > 0 && int64(len(chunk)) > limit-recorded {
-			chunk = chunk[:limit-recorded]
-		}
 		written, err := rt.record.Write(chunk)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "remu: write recording: %v\n", err)
@@ -893,22 +878,54 @@ func (rt *runtime) writeRecordLoop() {
 		meta := rt.metadataLocked()
 		rt.mu.Unlock()
 		_ = WriteMetadata(rt.paths.MetaPath, meta)
-		if limit > 0 && rt.recordedBytes() >= limit {
-			rt.cutRecording()
+	}
+}
+
+// recordOutput appends the event and queues the bytes for the recording. The
+// event carries offset and length instead of the bytes themselves: the raw
+// stream already holds them, and doubling every chunk made the event file the
+// larger of the two. The cap is applied here so the length in the event always
+// matches what the file received.
+func (rt *runtime) recordOutput(chunk []byte) {
+	if rt.recordingCapped() {
+		return
+	}
+	recorded := rt.recordQueued
+	limit := rt.recordLimit
+	data := chunk
+	if limit > 0 {
+		remaining := limit - recorded
+		if remaining <= 0 {
+			rt.cutRecording(recorded)
+			return
 		}
+		if int64(len(data)) > remaining {
+			data = data[:remaining]
+		}
+	}
+	offset := recorded
+	rt.writeEvent(stream.RecordEvent{
+		Type:      stream.EventOutput,
+		Timestamp: time.Now(),
+		Offset:    &offset,
+		Length:    len(data),
+	})
+	rt.recordCh <- append([]byte(nil), data...)
+	rt.recordQueued = recorded + int64(len(data))
+	if limit > 0 && rt.recordQueued >= limit {
+		rt.cutRecording(rt.recordQueued)
 	}
 }
 
 // cutRecording announces the cap once. The marker goes into the event file so a
 // replay can tell a short recording from a lost one.
-func (rt *runtime) cutRecording() {
+func (rt *runtime) cutRecording(recorded int64) {
 	rt.mu.Lock()
 	if rt.recordCapped {
 		rt.mu.Unlock()
 		return
 	}
 	rt.recordCapped = true
-	recorded := rt.state.BytesRecorded
 	limit := rt.recordLimit
 	rt.mu.Unlock()
 

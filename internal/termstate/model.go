@@ -116,7 +116,7 @@ func ReconstructSegments(events []stream.RecordEvent, fallbackRows, fallbackCols
 // the event file. It falls back to the raw stream for recordings that predate
 // the event file.
 func SnapshotFromEvents(recordPath, eventsPath string, rows, cols int) (Snapshot, error) {
-	events, err := stream.ReadEvents(eventsPath)
+	events, err := stream.ReadEventsWithOutput(eventsPath, recordPath)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -263,7 +263,7 @@ func (e *headlessEngine) SetResponseWriter(w io.Writer) {
 // StyledFromEvents rebuilds the current screen with attributes from the event
 // file, or from the raw stream when no events exist.
 func StyledFromEvents(recordPath, eventsPath string, rows, cols int) (StyledSnapshot, error) {
-	events, err := stream.ReadEvents(eventsPath)
+	events, err := stream.ReadEventsWithOutput(eventsPath, recordPath)
 	if err != nil {
 		return StyledSnapshot{}, err
 	}

@@ -30,13 +30,19 @@ const (
 type RecordEvent struct {
 	Type      EventType `json:"type"`
 	Timestamp time.Time `json:"timestamp"`
-	Payload   []byte    `json:"payload,omitempty"`
-	Rows      int       `json:"rows,omitempty"`
-	Cols      int       `json:"cols,omitempty"`
-	Code      *int      `json:"code,omitempty"`
-	From      string    `json:"from,omitempty"`
-	Bytes     int       `json:"bytes,omitempty"`
-	Limit     int64     `json:"limit,omitempty"`
+	// Payload is how output events were stored before offsets existed. New
+	// recordings carry Offset and Length instead, which keeps the event file
+	// small; LoadOutputPayloads fills Payload from the raw stream for both
+	// shapes, so readers never care which one they got.
+	Payload []byte `json:"payload,omitempty"`
+	Offset  *int64 `json:"offset,omitempty"`
+	Length  int    `json:"length,omitempty"`
+	Rows    int    `json:"rows,omitempty"`
+	Cols    int    `json:"cols,omitempty"`
+	Code    *int   `json:"code,omitempty"`
+	From    string `json:"from,omitempty"`
+	Bytes   int    `json:"bytes,omitempty"`
+	Limit   int64  `json:"limit,omitempty"`
 }
 
 func WriteEvent(w io.Writer, ev RecordEvent) error {
@@ -47,6 +53,53 @@ func WriteEvent(w io.Writer, ev RecordEvent) error {
 	data = append(data, '\n')
 	_, err = w.Write(data)
 	return err
+}
+
+// LoadOutputPayloads fills the Payload of every output event that was stored as
+// an offset into the raw recording. Events written in the older inline shape
+// keep their payload; an offset that points past the file is an error, because
+// a silently short screen would look like the program printed less.
+func LoadOutputPayloads(events []RecordEvent, recordPath string) error {
+	needsStream := false
+	for _, ev := range events {
+		if ev.Type == EventOutput && len(ev.Payload) == 0 && ev.Length > 0 && ev.Offset != nil {
+			needsStream = true
+			break
+		}
+	}
+	if !needsStream {
+		return nil
+	}
+	data, err := os.ReadFile(recordPath)
+	if err != nil {
+		return fmt.Errorf("read recording for output events: %w", err)
+	}
+	for i := range events {
+		ev := &events[i]
+		if ev.Type != EventOutput || len(ev.Payload) > 0 || ev.Length <= 0 || ev.Offset == nil {
+			continue
+		}
+		offset := *ev.Offset
+		if offset < 0 || offset+int64(ev.Length) > int64(len(data)) {
+			return fmt.Errorf("output event at offset %d with length %d points past the %d byte recording",
+				offset, ev.Length, len(data))
+		}
+		ev.Payload = append([]byte(nil), data[offset:offset+int64(ev.Length)]...)
+	}
+	return nil
+}
+
+// ReadEventsWithOutput is ReadEvents plus LoadOutputPayloads: the reader a
+// replay or a screen rebuild wants.
+func ReadEventsWithOutput(eventsPath, recordPath string) ([]RecordEvent, error) {
+	events, err := ReadEvents(eventsPath)
+	if err != nil {
+		return nil, err
+	}
+	if err := LoadOutputPayloads(events, recordPath); err != nil {
+		return nil, err
+	}
+	return events, nil
 }
 
 func OpenEventFile(path string) (*os.File, error) {

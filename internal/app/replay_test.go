@@ -111,3 +111,34 @@ func TestReplayStepsPrintsOneFramePerGeometry(t *testing.T) {
 		}
 	}
 }
+
+// New recordings store output as offset and length. Replay must read both
+// shapes, because old sessions stay on disk forever.
+func TestReplayReadsOffsetEvents(t *testing.T) {
+	deadSessionCache(t)
+	raw := "alt und neu"
+	offset := func(n int64) *int64 { return &n }
+	base := time.Now()
+	events := []stream.RecordEvent{
+		{Type: stream.EventResize, Timestamp: base, Rows: 10, Cols: 40},
+		{Type: stream.EventOutput, Timestamp: base.Add(time.Millisecond), Offset: offset(0), Length: 8},
+		{Type: stream.EventOutput, Timestamp: base.Add(2 * time.Millisecond), Offset: offset(8), Length: 3},
+	}
+	writeReplayFixture(t, "offsets", raw, events)
+
+	out, code := runRoot(t, "replay", "offsets", "--timing")
+	if code != 0 {
+		t.Fatalf("replay --timing exit %d", code)
+	}
+	if out != raw {
+		t.Fatalf("replay wrote %q, want %q", out, raw)
+	}
+
+	steps, code := runRoot(t, "replay", "offsets", "--steps")
+	if code != 0 {
+		t.Fatalf("replay --steps exit %d", code)
+	}
+	if !strings.Contains(steps, "alt und neu") {
+		t.Fatalf("steps output %q lacks the rebuilt text", steps)
+	}
+}
