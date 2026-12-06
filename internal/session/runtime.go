@@ -139,6 +139,10 @@ func RunDaemon(cfg Config) error {
 		rt.shutdown()
 		return err
 	}
+	// A child that ended before the listener was up leaves serve without an
+	// error. Marking the session stopped here keeps the metadata honest even
+	// when waitChild had no chance to write it.
+	rt.shutdown()
 	return nil
 }
 

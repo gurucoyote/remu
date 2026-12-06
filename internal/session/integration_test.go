@@ -336,11 +336,15 @@ func TestIntegrationCursorPositionQueryIsAnsweredWithAttachedClient(t *testing.T
 	setTempCacheHome(t)
 
 	replyPath := filepath.Join(tempDir(t), "cursor-query-attached.reply")
+	// The child waits for the client to attach: the point of the test is that a
+	// query arriving while somebody watches is still answered centrally, not
+	// how a pre-attach screen snapshot looks.
 	command := []string{
 		"/bin/sh",
 		"-c",
 		"oldstty=$(stty -g); " +
 			"stty -icanon -echo min 1 time 0; " +
+			"sleep 0.4; " +
 			"printf '\\033[6n'; " +
 			"dd bs=1 count=6 of=" + shellQuote(replyPath) + " 2>/dev/null; " +
 			"stty \"$oldstty\"; " +
