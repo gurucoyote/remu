@@ -63,3 +63,25 @@ func TestRemoveMissingSessionExitsLikeAMissingSession(t *testing.T) {
 		t.Fatalf("error %q does not name the missing folder", errText)
 	}
 }
+
+// A name is one directory. Anything with a slash, a bare dot or two dots could
+// reach outside the cache tree and, through rm, delete there.
+func TestSessionNamesCannotLeaveTheCacheTree(t *testing.T) {
+	deadSessionCache(t)
+
+	cases := [][]string{
+		{"start", "../ausbruch", "--", "/bin/sh"},
+		{"rm", "../ausbruch"},
+		{"status", "a/b"},
+		{"screen", ".."},
+	}
+	for _, args := range cases {
+		_, errText, code := runRootWithError(t, args...)
+		if code != ExitCodeUsage {
+			t.Fatalf("%v: exit %d, want %d; error %q", args, code, ExitCodeUsage, errText)
+		}
+		if !strings.Contains(errText, "not a plain name") {
+			t.Fatalf("%v: error %q does not name the problem", args, errText)
+		}
+	}
+}

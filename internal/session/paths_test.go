@@ -1,8 +1,10 @@
 package session
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -72,5 +74,18 @@ func TestDaemonLogTail(t *testing.T) {
 	want := "listen unix /x/control.sock: bind: invalid argument"
 	if got := DaemonLogTail(paths); got != want {
 		t.Fatalf("tail %q, want %q", got, want)
+	}
+}
+
+func TestValidateSessionName(t *testing.T) {
+	for _, bad := range []string{"", ".", "..", "../ausbruch", "a/b", "x\x00y", strings.Repeat("n", 65)} {
+		if err := ValidateSessionName(bad); !errors.Is(err, ErrInvalidSessionName) {
+			t.Fatalf("%q: error %v, want ErrInvalidSessionName", bad, err)
+		}
+	}
+	for _, good := range []string{"g", "demo-1", "s.2026", "a_b"} {
+		if err := ValidateSessionName(good); err != nil {
+			t.Fatalf("%q rejected: %v", good, err)
+		}
 	}
 }

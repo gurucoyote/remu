@@ -1,6 +1,7 @@
 package session
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,24 @@ import (
 )
 
 const toolName = "remu"
+
+// ErrInvalidSessionName marks a name that would leave the session tree. Callers
+// map it to a usage error: the name is wrong, not the session missing.
+var ErrInvalidSessionName = errors.New("invalid session name")
+
+// ValidateSessionName keeps a session inside its own directory. Without it a
+// name like ../ausbruch writes and, through rm's RemoveAll, deletes outside the
+// cache tree, and names with a slash are invisible to list and prune.
+func ValidateSessionName(name string) error {
+	if name == "" || name == "." || name == ".." ||
+		strings.ContainsRune(name, '/') || strings.ContainsRune(name, 0) {
+		return fmt.Errorf("%w: %q is not a plain name; letters, digits, dots and dashes without a slash", ErrInvalidSessionName, name)
+	}
+	if len(name) > 64 {
+		return fmt.Errorf("%w: %q is longer than 64 bytes; the socket path limit is 107 bytes", ErrInvalidSessionName, name)
+	}
+	return nil
+}
 
 type Paths struct {
 	BaseDir    string
@@ -72,6 +91,9 @@ func DaemonLogTail(paths Paths) string {
 // The other files sit next to the socket, so a forwarded socket needs nothing
 // else to be pointed at. An empty socketPath keeps the cache-dir layout.
 func ResolvePathsWith(sessionName, socketPath string) (Paths, error) {
+	if err := ValidateSessionName(sessionName); err != nil {
+		return Paths{}, err
+	}
 	if socketPath != "" {
 		socketPath = filepath.Clean(socketPath)
 		sessionDir := filepath.Dir(socketPath)

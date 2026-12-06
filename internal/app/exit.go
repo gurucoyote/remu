@@ -53,6 +53,8 @@ func ExitCode(err error) int {
 	switch {
 	case errors.Is(err, ErrWaitTimeout):
 		return ExitCodeTimeout
+	case errors.Is(err, session.ErrInvalidSessionName):
+		return ExitCodeUsage
 	case errors.Is(err, session.ErrSessionNotRunning):
 		return ExitCodeSessionMissing
 	case errors.Is(err, session.ErrControllerConflict):
