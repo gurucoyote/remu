@@ -59,6 +59,7 @@ func NewRootCmd() *cobra.Command {
 		newAcquireCmd(),
 		newClearCmd(),
 		newRemoveCmd(),
+		newPruneCmd(),
 		newDetachCmd(),
 		newReleaseCmd(),
 		newReplayCmd(),

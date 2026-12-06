@@ -273,6 +273,11 @@ func probeStatus(paths session.Paths, sessionName string) (protocol.Status, erro
 	if metaErr != nil {
 		return protocol.Status{}, fmt.Errorf("%w: %s (no metadata at %s, socket %s)", session.ErrSessionNotRunning, sessionName, paths.MetaPath, paths.SocketPath)
 	}
+	if meta.DaemonGone() {
+		// Waiting on a daemon that cannot answer would run into the timeout and
+		// read like a slow program instead of a dead session.
+		return protocol.Status{}, fmt.Errorf("%w: session %q: the daemon is gone (pid %d); remove the leftovers with remu rm %s", session.ErrSessionNotRunning, sessionName, meta.DaemonPID, sessionName)
+	}
 	return protocol.Status{
 		Name:          meta.Name,
 		Running:       meta.Running,

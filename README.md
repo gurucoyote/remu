@@ -346,8 +346,13 @@ works without client ids. If a viewer takes control temporarily, a later
   them locally (`bin/remu rm 'old-*'`)
 - `kill`, `clear` and `rm` treat a session without a reachable control socket
   as stopped, even if old metadata or socket files remain
+- `list` and `status` call a session whose daemon no longer runs `dead`
+  (`status` exits 3 then), and `send` and `wait` say the daemon is gone instead
+  of timing out; `prune` removes those leftovers, `prune --dry-run` only names
+  them and `prune --older 24h` leaves recent ones alone
 - a deep cache path plus a long session name can exceed the Unix socket path
-  limit; that fails at startup with a message naming the path
+  limit; both `start` and every client name the path and the 107-byte limit
+  instead of a bare `bind: invalid argument`
 
 ## Prompt marker
 

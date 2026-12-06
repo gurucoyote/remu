@@ -11,7 +11,14 @@ import (
 	"github.com/gurucoyote/remu/internal/protocol"
 )
 
+// maxSocketPath is the kernel limit for a unix socket path: sun_path holds 108
+// bytes including the terminating NUL.
+const maxSocketPath = 107
+
 func DialControl(socketPath string) (net.Conn, error) {
+	if len(socketPath) > maxSocketPath {
+		return nil, fmt.Errorf("control socket path is %d bytes, the limit is %d; use a shorter cache dir (XDG_CACHE_HOME) or --socket", len(socketPath), maxSocketPath)
+	}
 	return net.Dial("unix", socketPath)
 }
 
@@ -69,7 +76,7 @@ func readMessageLine(conn net.Conn) ([]byte, error) {
 func QueryStatus(paths Paths, sessionName string) (protocol.Status, error) {
 	conn, err := DialControl(paths.SocketPath)
 	if err != nil {
-		return protocol.Status{}, err
+		return protocol.Status{}, explainDialFailure(sessionName, paths, err)
 	}
 	defer conn.Close()
 	if err := conn.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {

@@ -34,6 +34,15 @@ type Metadata struct {
 	LastInputAt   *time.Time `json:"last_input_at,omitempty"`
 }
 
+// DaemonGone reports whether the metadata names a daemon that no longer runs.
+// That is the crash case: the files are still there, the socket is not.
+func (m Metadata) DaemonGone() bool {
+	if m.DaemonPID <= 0 {
+		return false
+	}
+	return !DaemonAlive(m.DaemonPID)
+}
+
 func EnsureDir(path string) error {
 	return os.MkdirAll(path, 0o700)
 }

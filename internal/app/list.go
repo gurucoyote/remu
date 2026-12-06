@@ -78,7 +78,9 @@ func newListCmd() *cobra.Command {
 			}
 			for _, info := range infos {
 				state := "stopped"
-				if info.Running && info.Held {
+				if info.DaemonGone {
+					state = "dead"
+				} else if info.Running && info.Held {
 					state = "held"
 				} else if info.Running {
 					state = "running"

@@ -3,7 +3,6 @@ package session
 import (
 	"errors"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/gurucoyote/remu/internal/protocol"
@@ -50,10 +49,7 @@ func SendInput(paths Paths, sessionName string, payload []byte, force bool) (int
 func SendInputFrom(paths Paths, sessionName string, payload []byte, force bool, from string) (int, error) {
 	conn, err := DialControl(paths.SocketPath)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return 0, fmt.Errorf("%w: %s", ErrSessionNotRunning, sessionName)
-		}
-		return 0, fmt.Errorf("dial session %q: %w", sessionName, err)
+		return 0, explainDialFailure(sessionName, paths, err)
 	}
 	defer conn.Close()
 	if err := conn.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {

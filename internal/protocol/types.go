@@ -208,6 +208,9 @@ const SessionInfoVersion = 1
 // SessionInfo is the versioned session summary that `status --json`,
 // `list --json` and `current --json` print. Schema: planning/agent-json-v1.md.
 type SessionInfo struct {
+	// DaemonGone marks metadata left behind by a daemon that no longer runs.
+	// Running is false in that case: the session cannot answer any more.
+	DaemonGone    bool       `json:"daemon_gone,omitempty"`
 	Version       int        `json:"version"`
 	Session       string     `json:"session"`
 	Running       bool       `json:"running"`

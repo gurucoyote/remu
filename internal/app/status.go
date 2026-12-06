@@ -44,10 +44,23 @@ func newStatusCmd() *cobra.Command {
 			if asJSON {
 				enc := json.NewEncoder(cmd.OutOrStdout())
 				enc.SetIndent("", "  ")
-				return enc.Encode(info)
+				if err := enc.Encode(info); err != nil {
+					return err
+				}
+				if info.DaemonGone {
+					return &ExitError{Code: ExitCodeSessionMissing}
+				}
+				return nil
 			}
-			_, err = fmt.Fprintln(cmd.OutOrStdout(), sessionInfoText(info))
-			return err
+			if _, err = fmt.Fprintln(cmd.OutOrStdout(), sessionInfoText(info)); err != nil {
+				return err
+			}
+			if info.DaemonGone {
+				// The line above says what happened; the exit status says the
+				// session is not usable, so an agent does not wait on it.
+				return &ExitError{Code: ExitCodeSessionMissing}
+			}
+			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the versioned session schema")

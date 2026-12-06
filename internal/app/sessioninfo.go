@@ -29,6 +29,12 @@ func buildSessionInfo(name string, meta session.Metadata, live *protocol.Status)
 		LastInputFrom: meta.LastInputFrom,
 		LastInputAt:   meta.LastInputAt,
 	}
+	if live == nil && meta.DaemonGone() {
+		// The files outlived the process: say so instead of repeating the last
+		// "running" the metadata ever saw.
+		info.Running = false
+		info.DaemonGone = true
+	}
 	if live != nil {
 		info.Running = live.Running
 		info.Held = live.Held
@@ -59,6 +65,8 @@ func buildSessionInfo(name string, meta session.Metadata, live *protocol.Status)
 func sessionInfoText(info protocol.SessionInfo) string {
 	state := "stopped"
 	switch {
+	case info.DaemonGone:
+		state = "dead"
 	case info.Running && info.Held:
 		state = "held"
 	case info.Running:
@@ -66,6 +74,9 @@ func sessionInfoText(info protocol.SessionInfo) string {
 	}
 
 	parts := []string{fmt.Sprintf("%s: %s", info.Session, state)}
+	if info.DaemonGone {
+		parts = append(parts, "daemon gone, remove it with remu rm "+info.Session)
+	}
 	parts = append(parts, fmt.Sprintf("pid %d", info.PID))
 	parts = append(parts, fmt.Sprintf("%dx%d", info.Cols, info.Rows))
 	if info.Controller != "" {
