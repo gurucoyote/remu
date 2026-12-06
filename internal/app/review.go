@@ -208,11 +208,15 @@ func findScreenMatch(snapshot protocol.ScreenSnapshot, query string, caseSensiti
 		needle = strings.ToLower(query)
 	}
 	for i, line := range lines {
-		haystack := line
-		if !caseSensitive {
-			haystack = strings.ToLower(line)
+		byteIdx := -1
+		if caseSensitive {
+			byteIdx = strings.Index(line, needle)
+		} else {
+			// Lowercasing can change byte lengths (İ becomes two runes), so an
+			// index found in the folded text must be mapped back to the original
+			// before slicing it.
+			byteIdx = indexFold(line, needle)
 		}
-		byteIdx := strings.Index(haystack, needle)
 		if byteIdx < 0 {
 			continue
 		}
@@ -223,6 +227,36 @@ func findScreenMatch(snapshot protocol.ScreenSnapshot, query string, caseSensiti
 		}, true
 	}
 	return screenMatch{}, false
+}
+
+// indexFold finds needle in line ignoring case and returns the byte offset in
+// line, not in the folded copy.
+func indexFold(line, needle string) int {
+	foldedLine, offsets := foldWithOffsets(line)
+	foldedNeedle := strings.ToLower(needle)
+	index := strings.Index(foldedLine, foldedNeedle)
+	if index < 0 || index >= len(offsets) {
+		return -1
+	}
+	return offsets[index]
+}
+
+// foldWithOffsets lowercases rune by rune and remembers, for every byte of the
+// folded text, which byte of the original it came from. A rune whose lowercase
+// form is longer (or shorter) therefore still slices the original correctly.
+func foldWithOffsets(line string) (string, []int) {
+	var folded strings.Builder
+	var offsets []int
+	bytePos := 0
+	for _, r := range line {
+		lower := strings.ToLower(string(r))
+		for range lower {
+			offsets = append(offsets, bytePos)
+		}
+		folded.WriteString(lower)
+		bytePos += len(string(r))
+	}
+	return folded.String(), offsets
 }
 
 func snapshotLines(snapshot protocol.ScreenSnapshot) []string {
