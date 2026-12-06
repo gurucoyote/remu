@@ -89,14 +89,42 @@ Messbetrieb (fehlt):
 Die Nische von remu ist die Kombination: geteilte Sitzung plus roher Strom
 als Wahrheit plus Schirm als Nebenkanal plus Messbefehle für den Agenten.
 
+## Entscheidungen (06.12.2026)
+
+- **Name: remu bleibt.** Kein Wechsel auf einen Kandidaten aus dem
+  Bazaarat-Deck; das kostet Repo, Binary und Doku und bringt keinen Nutzen.
+- **Der Agent spricht über die CLI, nicht über MCP.** Grund: die CLI liefert
+  alles, was ein Agent braucht (JSON, Exitcodes, `expect` in einem Aufruf), und
+  tmux löst dasselbe Problem genauso. Ein MCP-Server würde einen zweiten
+  langlebigen Prozess und eine Abhängigkeit einführen; falls später gebraucht,
+  kann er die CLI aufrufen, ohne den Kern zu ändern.
+- **Agenten-Eingaben werden markiert, aber nicht im Terminal.** Jedes Byte im
+  Terminal ist Eingabe an das laufende Programm; ein sichtbarer Marker dort
+  würde vim, less oder eine Shell treffen. Darum trägt jede Eingabe über
+  `send`, `expect` und `tmux send-keys` ein `--as NAME`, und der Daemon
+  protokolliert Herkunft und Bytezahl als `input`-Ereignis ohne die Bytes
+  (Passwörter), plus `last_input_from`/`last_input_at` in Metadaten und status.
+  Wer direkt am angeschlossenen Terminal tippt, ist per Definition der Mensch.
+- **Drahtformat bleibt JSON-Zeilen** über den Unix-Socket. tmux' Control Mode
+  zeigt, dass ein knapper Textrahmen funktioniert, aber JSON ist für Agenten
+  direkt auswertbar und hat sich hier bewährt.
+- **Messen liegt im selben Binary** als Unterkommandos mit eigener Hilfe
+  (`status --json`, `screen --json`, `diff`, `wait`, `expect`), kein zweites
+  Werkzeug.
+- **Text plus Cursor ist die Vorgabe, Attribute sind optional**
+  (`screen --attrs`), weil ein Screenreader- oder Textabgleich ohne Farben
+  auskommt und Farben nur bei Bedarf gebraucht werden.
+- **Kein TCP-Listener, kein TLS, keine eigene Anmeldung.** Der Fernweg ist ssh
+  mit StreamLocal-Weiterleitung; die Sicherheit bleibt der Unix-Socket mit
+  Dateirechten.
+
 ## Offene Fragen
 
-- Gehört das Messen in dasselbe Binary oder in ein Unterkommando mit eigener
-  Hilfe?
-- Reicht Text plus Cursor, oder braucht der Screenreader-Abgleich Attribute?
-- Soll der Agent über die CLI sprechen oder über einen Socket/MCP?
-- Wie wird ein Mensch im selben Terminal nicht von Agenten-Eingaben gestört?
-- Bleibt JSON das Drahtformat, oder kommt ein knapper Rahmen wie bei atch?
+- Bleibt es bei einem Schritt pro `expect`-Aufruf, oder kommen mehrere Schritte
+  mit Abbruchmustern in einem Aufruf?
+- Braucht der Skriptmodus Regex, oder reicht Textvergleich?
+- Soll `list` und `rm` über einen weitergeleiteten Socket mehr können als heute
+  (kill und rm sind wirtsgebunden)?
 
 ## Verwandte Werkzeuge (Recherche 05.12.2026, nicht selbst installiert)
 

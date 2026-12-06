@@ -1,8 +1,27 @@
 # remu
 
-`remu` is an early Go prototype for a shared PTY session: one real terminal
-that a human and an agent can use at the same time, with a rendered-screen
-sidecar for reading and measuring.
+remu shares one real terminal between a person and an agent, and lets the agent
+measure what happens inside it.
+
+- One PTY, many viewers, one holder of input. A human attaches with an ordinary
+  terminal; an agent writes keys and reads state without a TTY. Detaching or
+  ending one side never kills the other.
+- The screen is a second truth. Next to the raw byte stream remu keeps a
+  rendered screen, so an agent can ask what is on the screen, on which line, and
+  where the cursor is, instead of guessing from escape sequences.
+- Measuring is a command, not a library: `status`, `list`, `screen`, `diff`,
+  `wait` and `expect` answer in JSON with exit codes, and `expect` does send,
+  wait and compare in one call. A shell script or an agent can act on that.
+- Everything is recorded: raw bytes with timestamps, geometry changes, the exit
+  code, and who typed.
+- Local by default. One Unix socket per session, ssh for the remote case, and
+  nothing to configure.
+
+This is useful when an agent has to drive a TUI program - vim, less, a pager, a
+menu - and cannot fake its screen. remu keeps three answers apart on purpose:
+what the child really wrote, who owns input right now, and what the sidecar
+believes the screen shows. A shortcut that lets one grow into another is the
+failure this tool exists to avoid.
 
 Goals:
 
@@ -13,6 +32,9 @@ Goals:
 - a non-interactive path for agents: send input, read the screen, read status
 - zero-config defaults
 
+What it is not: no panes, windows or layouts, no tmux wire protocol (only the
+common commands are mapped), no browser terminal.
+
 ## Build
 
 ```sh
@@ -22,26 +44,40 @@ go build ./... && go vet ./... && go test ./...
 
 All examples below use `bin/remu`; call that path or put it on `$PATH`.
 
-## Two people, one terminal
+## A human and an agent, one terminal
+
+The point of remu is that both work in the same session at the same time.
 
 ```sh
-# terminal 1: start a detached session
+# terminal 1: the human starts a real shell and stays in it
 bin/remu start shared
-
-# terminal 2: watch, then take over input
 bin/remu attach shared
-bin/remu control shared
 
-# when done
-bin/remu kill shared
-bin/remu rm shared
+# elsewhere, without a TTY: the agent reads and types into the same session
+bin/remu screen shared --json
+bin/remu send shared --text "ls -l" --as agent
+bin/remu expect shared --wait "total" --as agent
+bin/remu status shared       # ... last input from agent
 ```
+
+Both see the same screen and the same child process. The human keeps the
+terminal and takes input with `control`; the agent writes into the PTY from
+outside and never takes the session away. If the human holds input, `send`
+refuses and names that client unless `--force` is given, and `status` says who
+typed last.
 
 `new <session>` combines start and attach for when you want to sit in the
 session right away:
 
 ```sh
 bin/remu new work -- /bin/bash
+```
+
+When the work is done:
+
+```sh
+bin/remu kill shared
+bin/remu rm shared
 ```
 
 Inside a shared session, single-session commands default to the current
@@ -56,9 +92,10 @@ This path needs no TTY and works from a script:
 
 ```sh
 bin/remu start agent-demo -- /bin/sh
-bin/remu send agent-demo --text "echo hallo"
+bin/remu send agent-demo --text "echo hallo" --as agent
 bin/remu send agent-demo --key enter
 bin/remu wait agent-demo --text hallo --timeout 5s
+bin/remu expect agent-demo --send "ls -l" --wait "total" --as agent
 bin/remu screen agent-demo
 bin/remu status agent-demo
 bin/remu status agent-demo --json
@@ -66,6 +103,17 @@ bin/remu list --json
 bin/remu kill agent-demo
 bin/remu rm agent-demo
 ```
+
+What the agent gets from this, and could not get from a plain subprocess:
+
+- the screen as text with cursor position (`screen`, `screen --json`), plus
+  line and word lookups and attributes on request
+- a diff against an earlier snapshot (`diff`), so a step can be proven to have
+  changed something
+- waits that report where a match appeared (`wait --text`), not just that it did
+- one call with one exit status for send-wait-compare (`expect`)
+- a record of raw bytes, geometry, exit code and who typed, which survives the
+  session
 
 `send` writes only into the PTY input; it never attaches and never takes
 control:
