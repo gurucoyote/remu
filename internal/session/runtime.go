@@ -639,11 +639,28 @@ func (rt *runtime) handleSendConn(conn net.Conn, req protocol.SendRequest) error
 	if err != nil {
 		return sessionError(conn, fmt.Sprintf("write input: %v", err))
 	}
+	rt.markInput(req.From, written)
 	return json.NewEncoder(conn).Encode(protocol.SendResponse{
 		Type:  protocol.MessageSendResp,
 		OK:    true,
 		Bytes: written,
 	})
+}
+
+// markInput records who wrote into the PTY and when. It stores no bytes on
+// purpose: typed input can contain passwords. The terminal stays untouched,
+// because every byte shown there would be input to the running program.
+func (rt *runtime) markInput(from string, n int) {
+	if from == "" {
+		return
+	}
+	now := time.Now()
+	rt.mu.Lock()
+	rt.state.LastInputFrom = from
+	rt.state.LastInputAt = now
+	rt.mu.Unlock()
+	rt.writeEvent(stream.RecordEvent{Type: stream.EventInput, Timestamp: now, From: from, Bytes: n})
+	_ = rt.writeMetadata()
 }
 
 func (rt *runtime) handleScreenConn(conn net.Conn) error {
@@ -964,7 +981,17 @@ func (rt *runtime) snapshotStatusLocked() protocol.Status {
 		Command:            rt.config.Command,
 		ExitCode:           rt.state.ExitCode,
 		Held:               rt.state.Held,
+		LastInputFrom:      rt.state.LastInputFrom,
+		LastInputAt:        timePtr(rt.state.LastInputAt),
 	}
+}
+
+// timePtr turns the zero time into nil so it disappears from JSON.
+func timePtr(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
 }
 
 func (rt *runtime) sendError(clientID, msg string) error {
@@ -1061,6 +1088,8 @@ func (rt *runtime) metadataLocked() Metadata {
 		BytesRecorded: rt.state.BytesRecorded,
 		ExitCode:      rt.state.ExitCode,
 		Held:          rt.state.Held,
+		LastInputFrom: rt.state.LastInputFrom,
+		LastInputAt:   timePtr(rt.state.LastInputAt),
 		DaemonPID:     os.Getpid(),
 	}
 }

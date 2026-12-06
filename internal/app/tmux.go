@@ -66,7 +66,7 @@ func tmuxTarget(target string, args []string) (string, error) {
 }
 
 func newTmuxSendKeysCmd() *cobra.Command {
-	var target string
+	var target, origin string
 
 	cmd := &cobra.Command{
 		Use:   "send-keys [-t session] key...",
@@ -90,13 +90,14 @@ func newTmuxSendKeysCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if _, err := session.SendInput(paths, name, payload, false); err != nil {
+			if _, err := session.SendInputFrom(paths, name, payload, false, origin); err != nil {
 				return tmuxExitCode(err)
 			}
 			return nil
 		},
 	}
 	cmd.Flags().StringVarP(&target, "target", "t", "", "session name")
+	cmd.Flags().StringVar(&origin, "as", "tmux", "name recorded as who typed")
 	return cmd
 }
 

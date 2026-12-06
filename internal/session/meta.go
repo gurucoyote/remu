@@ -29,6 +29,9 @@ type Metadata struct {
 	// DaemonPID is the process that owns the socket. PID is the child, which is
 	// dead in a held session, so kill needs the daemon's own pid.
 	DaemonPID int `json:"daemon_pid,omitempty"`
+	// LastInputFrom and LastInputAt mark the last write into the PTY.
+	LastInputFrom string     `json:"last_input_from,omitempty"`
+	LastInputAt   *time.Time `json:"last_input_at,omitempty"`
 }
 
 func EnsureDir(path string) error {

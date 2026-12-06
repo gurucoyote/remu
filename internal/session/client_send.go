@@ -41,6 +41,13 @@ func (e *StoppedError) Unwrap() error { return ErrSessionNotRunning }
 // SendInput writes payload into the session's PTY input without attaching.
 // It never takes control of the session.
 func SendInput(paths Paths, sessionName string, payload []byte, force bool) (int, error) {
+	return SendInputFrom(paths, sessionName, payload, force, "")
+}
+
+// SendInputFrom is SendInput with a mark: from names who typed (cli, agent,
+// tmux). The daemon records the mark next to the event and in the metadata; the
+// running program never sees it.
+func SendInputFrom(paths Paths, sessionName string, payload []byte, force bool, from string) (int, error) {
 	conn, err := DialControl(paths.SocketPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -57,6 +64,7 @@ func SendInput(paths Paths, sessionName string, payload []byte, force bool) (int
 		Session: sessionName,
 		Payload: payload,
 		Force:   force,
+		From:    from,
 	}); err != nil {
 		return 0, err
 	}

@@ -30,6 +30,7 @@ func newExpectCmd() *cobra.Command {
 	var sendText, waitText, rejectText string
 	var timeout time.Duration
 	var noEnter, caseSensitive, force, asJSON bool
+	var origin string
 
 	cmd := &cobra.Command{
 		Use:   "expect <session>",
@@ -56,7 +57,7 @@ func newExpectCmd() *cobra.Command {
 				if !noEnter {
 					payload = append(payload, '\r')
 				}
-				if _, err := session.SendInput(paths, sessionName, payload, force); err != nil {
+				if _, err := session.SendInputFrom(paths, sessionName, payload, force, origin); err != nil {
 					return err
 				}
 			}
@@ -97,6 +98,7 @@ func newExpectCmd() *cobra.Command {
 	cmd.Flags().DurationVar(&timeout, "timeout", 10*time.Second, "give up after this long (0 waits forever)")
 	cmd.Flags().BoolVar(&caseSensitive, "case-sensitive", false, "match the text case exactly")
 	cmd.Flags().BoolVar(&force, "force", false, "send even while another client controls the session")
+	cmd.Flags().StringVar(&origin, "as", "cli", "name recorded as who typed (cli, agent, ...)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the versioned result")
 	return cmd
 }

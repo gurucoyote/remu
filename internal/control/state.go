@@ -39,6 +39,11 @@ type SessionState struct {
 	ExitCode *int
 	// Held is true when the child ended but the session stays alive on purpose.
 	Held bool
+	// LastInputFrom and LastInputAt remember who wrote into the PTY last. The
+	// terminal itself cannot carry that mark: every byte there is input to the
+	// running program.
+	LastInputFrom string
+	LastInputAt   time.Time
 }
 
 func NewSessionState(name string) SessionState {

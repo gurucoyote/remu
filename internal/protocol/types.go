@@ -176,6 +176,9 @@ type SendRequest struct {
 	Session string      `json:"session"`
 	Payload []byte      `json:"payload"`
 	Force   bool        `json:"force"`
+	// From names who typed: cli, agent, tmux. It is recorded as a mark, never
+	// shown to the running program.
+	From string `json:"from,omitempty"`
 }
 
 type SendResponse struct {
@@ -220,6 +223,9 @@ type SessionInfo struct {
 	ExitCode      *int       `json:"exit_code,omitempty"`
 	BytesRecorded int64      `json:"bytes_recorded"`
 	RecordPath    string     `json:"record_path,omitempty"`
+	// LastInputFrom and LastInputAt mark the last write into the PTY.
+	LastInputFrom string     `json:"last_input_from,omitempty"`
+	LastInputAt   *time.Time `json:"last_input_at,omitempty"`
 }
 
 // SessionList is what `list --json` prints.
@@ -245,4 +251,8 @@ type Status struct {
 	ExitCode           *int           `json:"exit_code,omitempty"`
 	// Held marks a session whose child exited while the daemon stays alive.
 	Held bool `json:"held,omitempty"`
+	// LastInputFrom and LastInputAt mark the last write into the PTY, so a
+	// session shows whether a human or an agent typed last.
+	LastInputFrom string     `json:"last_input_from,omitempty"`
+	LastInputAt   *time.Time `json:"last_input_at,omitempty"`
 }

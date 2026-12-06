@@ -230,6 +230,24 @@ bin/remu expect demo --send 'ls -l' --wait 'total' --reject 'Permission denied'
 Exit codes: 0 matched, 1 rejection text found, 2 wrong call, 3 session missing,
 4 timeout. A script that needs several steps calls `expect` once per step.
 
+## Who typed that
+
+A mark inside the terminal is impossible without disturbing the program: every
+byte shown there is input to whatever runs - vim would see it as keys. So the
+mark lives in remu's own layer:
+
+- `send`, `expect` and `tmux send-keys` take `--as NAME` (default `cli`, `cli`
+  and `tmux`). An agent should say `--as agent`.
+- The daemon records each marked write as an `input` event in `events.jsonl`
+  with `from` and `bytes`, and sets `last_input_from`/`last_input_at` in
+  `session.json` and in `status`.
+- The bytes themselves are never stored in the event: typed input can hold a
+  password. `stream.rec` still holds the raw session as before.
+- Typing at an attached terminal is not marked; that is the human by
+  definition, and it leaves no event.
+
+`remu status demo` then reads `demo: running, ..., last input from agent`.
+
 ## Attached controls
 
 - `Ctrl-G c` force-take control

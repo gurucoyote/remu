@@ -26,6 +26,8 @@ func buildSessionInfo(name string, meta session.Metadata, live *protocol.Status)
 		ExitCode:      meta.ExitCode,
 		BytesRecorded: meta.BytesRecorded,
 		RecordPath:    meta.RecordPath,
+		LastInputFrom: meta.LastInputFrom,
+		LastInputAt:   meta.LastInputAt,
 	}
 	if live != nil {
 		info.Running = live.Running
@@ -41,6 +43,8 @@ func buildSessionInfo(name string, meta session.Metadata, live *protocol.Status)
 		if len(live.Command) > 0 {
 			info.Command = live.Command
 		}
+		info.LastInputFrom = live.LastInputFrom
+		info.LastInputAt = live.LastInputAt
 		if live.RecordPath != "" {
 			info.RecordPath = live.RecordPath
 		}
@@ -69,6 +73,9 @@ func sessionInfoText(info protocol.SessionInfo) string {
 	}
 	if len(info.Clients) > 0 {
 		parts = append(parts, fmt.Sprintf("%d attached", len(info.Clients)))
+	}
+	if info.LastInputFrom != "" {
+		parts = append(parts, "last input from "+info.LastInputFrom)
 	}
 	if info.Held && info.ExitCode != nil {
 		parts = append(parts, fmt.Sprintf("child exited with %d", *info.ExitCode))

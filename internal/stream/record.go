@@ -15,6 +15,9 @@ const (
 	EventOutput EventType = "output"
 	EventResize EventType = "resize"
 	EventExit   EventType = "exit"
+	// EventInput marks a write into the PTY. It carries who typed and how many
+	// bytes, never the bytes: input can hold passwords.
+	EventInput EventType = "input"
 )
 
 // RecordEvent is one line of the session event file: output bytes with the
@@ -27,6 +30,8 @@ type RecordEvent struct {
 	Rows      int       `json:"rows,omitempty"`
 	Cols      int       `json:"cols,omitempty"`
 	Code      *int      `json:"code,omitempty"`
+	From      string    `json:"from,omitempty"`
+	Bytes     int       `json:"bytes,omitempty"`
 }
 
 func WriteEvent(w io.Writer, ev RecordEvent) error {

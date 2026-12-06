@@ -23,6 +23,7 @@ func newSendCmd() *cobra.Command {
 		key     string
 		force   bool
 		noEnter bool
+		origin  string
 	)
 
 	cmd := &cobra.Command{
@@ -60,7 +61,7 @@ func newSendCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			written, err := session.SendInput(paths, sessionName, payload, force)
+			written, err := session.SendInputFrom(paths, sessionName, payload, force, origin)
 			if err != nil {
 				return err
 			}
@@ -74,6 +75,7 @@ func newSendCmd() *cobra.Command {
 	cmd.Flags().StringVar(&key, "key", "", "write one key: enter, tab, esc, ctrl-c")
 	cmd.Flags().BoolVar(&force, "force", false, "write even while an attached client controls the session")
 	cmd.Flags().BoolVar(&noEnter, "no-enter", false, "with --text: do not append Enter")
+	cmd.Flags().StringVar(&origin, "as", "cli", "name recorded as who typed (cli, agent, ...)")
 	return cmd
 }
 
