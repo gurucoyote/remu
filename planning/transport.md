@@ -95,6 +95,13 @@ local` verweigert sshd den Remote-Bind), und der Client braucht
 `StreamLocalBindUnlink=yes`. Das Pfadlimit von etwa 107 Byte ist gemessen; `start`
 nennt bei einem Bind-Fehler jetzt die Zeile aus `daemon.log`.
 
+remu-2z1.3 ebenso: `remu tmux <verb>` bildet send-keys, capture-pane,
+has-session, kill-session und wait-for auf die gleichnamigen remu-Aufrufe ab,
+mit tmux-Exitcodes 0/1 (2 für Aufruffehler) statt 2/3/4/5. Kein tmux-Protokoll,
+keine Panes; die Abbildungstabelle und das absichtlich Fehlende stehen im README.
+Damit sind alle drei Schritte dieses Dokuments umgesetzt; als Idee offen bleiben
+nur Control Mode und ein tmux-Client gegen den Daemon.
+
 ## Offene Fragen
 
 - Name des Alias-Werkzeugs (eigener Befehl, Wrapper-Skript, oder ein

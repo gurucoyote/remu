@@ -188,6 +188,28 @@ Honest limit: client and server were on the same machine, so this proves the
 forwarding and the client end, not a real network's latency or path length
 across operating systems.
 
+## tmux commands
+
+`remu tmux <verb>` maps the five tmux verbs that agents and scripts use. There
+is no tmux server, no tmux wire protocol and no pane tree: each verb calls the
+remu command with the same meaning.
+
+| tmux | remu | notes |
+| --- | --- | --- |
+| `send-keys -t s key...` | `remu tmux send-keys -t s key...` | keys are literal and no Enter is appended; `Enter`, `Tab`, `Space`, `Escape`, `BSpace` and `C-a`..`C-z` are translated |
+| `capture-pane -t s -p` | `remu tmux capture-pane -t s` | exactly the text `remu screen` prints |
+| `has-session -t s` | `remu tmux has-session -t s` | 0 while running, 1 otherwise |
+| `kill-session -t s` | `remu tmux kill-session -t s` | same as `remu kill`, without the confirmation line |
+| `wait-for channel` | `remu tmux wait-for -t s --text X`, `--idle D`, `--exit` | tmux waits on named channels; remu waits on the screen, on quiet output or on the child |
+
+Exit codes: 0 success, 1 for any failure including a missing session, 2 for a
+wrong call. One exception, on purpose: `wait-for --exit` returns the child's own
+status, like `remu wait --exit`.
+
+Deliberately missing: panes, windows, layouts, keybindings, `attach-session`,
+`new-session` and the control mode (`-CC`). Those need a server architecture
+remu does not have; the idea is written down in `planning/transport.md`.
+
 ## Attached controls
 
 - `Ctrl-G c` force-take control
