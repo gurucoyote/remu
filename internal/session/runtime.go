@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -35,6 +36,11 @@ type Config struct {
 	// SocketPath puts the session at an explicit address instead of the cache
 	// tree; the other session files sit next to the socket.
 	SocketPath string
+	// RecordMaxBytes stops the recording once it holds this many bytes; the
+	// session keeps running and clients keep receiving output. Zero records
+	// everything. A TUI that redraws constantly writes megabytes per second, so
+	// an uncapped recording fills a disk within minutes.
+	RecordMaxBytes int64
 }
 
 type clientConn struct {
@@ -47,21 +53,25 @@ type clientConn struct {
 }
 
 type runtime struct {
-	paths      Paths
-	config     Config
-	ln         net.Listener
-	ptmx       *os.File
-	record     *os.File
-	events     *os.File
-	eventsMu   sync.Mutex
-	cmd        *exec.Cmd
-	mu         sync.Mutex
-	state      control.SessionState
-	clients    map[string]*clientConn
-	recordCh   chan []byte
-	recordDone chan struct{}
-	term       *termstate.Model
-	queries    terminalQueryResponder
+	paths    Paths
+	config   Config
+	ln       net.Listener
+	ptmx     *os.File
+	record   *os.File
+	events   *os.File
+	eventsMu sync.Mutex
+	cmd      *exec.Cmd
+	mu       sync.Mutex
+	state    control.SessionState
+	clients  map[string]*clientConn
+	recordCh chan []byte
+	// recordLimit caps the recording; recordCapped says the cap was hit and is
+	// read by the PTY loop so no further output events are written either.
+	recordLimit  int64
+	recordCapped bool
+	recordDone   chan struct{}
+	term         *termstate.Model
+	queries      terminalQueryResponder
 }
 
 const attachBacklogBytes int64 = 16 * 1024
@@ -81,13 +91,14 @@ func RunDaemon(cfg Config) error {
 	rows, cols := normalizeStartupSize(cfg.Rows, cfg.Cols)
 
 	rt := &runtime{
-		paths:      paths,
-		config:     cfg,
-		state:      control.NewSessionState(cfg.Name),
-		clients:    map[string]*clientConn{},
-		recordCh:   make(chan []byte, recordQueueSize),
-		recordDone: make(chan struct{}),
-		term:       termstate.New(rows, cols),
+		paths:       paths,
+		config:      cfg,
+		state:       control.NewSessionState(cfg.Name),
+		clients:     map[string]*clientConn{},
+		recordCh:    make(chan []byte, recordQueueSize),
+		recordDone:  make(chan struct{}),
+		term:        termstate.New(rows, cols),
+		recordLimit: cfg.RecordMaxBytes,
 	}
 
 	if err := rt.ensureSocketAvailable(); err != nil {
@@ -823,11 +834,13 @@ func (rt *runtime) capturePTY() {
 			chunk := append([]byte(nil), buf[:n]...)
 			filtered, replies := rt.queries.Process(chunk)
 			rt.term.Feed(chunk)
-			rt.writeEvent(stream.RecordEvent{
-				Type:      stream.EventOutput,
-				Timestamp: time.Now(),
-				Payload:   chunk,
-			})
+			if !rt.recordingCapped() {
+				rt.writeEvent(stream.RecordEvent{
+					Type:      stream.EventOutput,
+					Timestamp: time.Now(),
+					Payload:   chunk,
+				})
+			}
 			rt.recordCh <- append([]byte(nil), chunk...)
 			for _, reply := range replies {
 				_, _ = rt.ptmx.Write(reply)
@@ -859,13 +872,69 @@ func (rt *runtime) capturePTY() {
 func (rt *runtime) writeRecordLoop() {
 	defer close(rt.recordDone)
 	for chunk := range rt.recordCh {
-		written, _ := rt.record.Write(chunk)
+		rt.mu.Lock()
+		capped := rt.recordCapped
+		limit := rt.recordLimit
+		recorded := rt.state.BytesRecorded
+		rt.mu.Unlock()
+		if capped || (limit > 0 && recorded >= limit) {
+			rt.cutRecording()
+			continue
+		}
+		if limit > 0 && int64(len(chunk)) > limit-recorded {
+			chunk = chunk[:limit-recorded]
+		}
+		written, err := rt.record.Write(chunk)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "remu: write recording: %v\n", err)
+		}
 		rt.mu.Lock()
 		rt.state.BytesRecorded += int64(written)
 		meta := rt.metadataLocked()
 		rt.mu.Unlock()
 		_ = WriteMetadata(rt.paths.MetaPath, meta)
+		if limit > 0 && rt.recordedBytes() >= limit {
+			rt.cutRecording()
+		}
 	}
+}
+
+// cutRecording announces the cap once. The marker goes into the event file so a
+// replay can tell a short recording from a lost one.
+func (rt *runtime) cutRecording() {
+	rt.mu.Lock()
+	if rt.recordCapped {
+		rt.mu.Unlock()
+		return
+	}
+	rt.recordCapped = true
+	recorded := rt.state.BytesRecorded
+	limit := rt.recordLimit
+	rt.mu.Unlock()
+
+	fmt.Fprintf(os.Stderr, "remu: recording stopped at %d bytes (limit %d); the session keeps running\n", recorded, limit)
+	rt.writeEvent(stream.RecordEvent{
+		Type:      stream.EventRecordCap,
+		Timestamp: time.Now(),
+		Bytes:     int(recorded),
+		Limit:     limit,
+	})
+	rt.mu.Lock()
+	meta := rt.metadataLocked()
+	rt.mu.Unlock()
+	_ = WriteMetadata(rt.paths.MetaPath, meta)
+}
+
+func (rt *runtime) recordedBytes() int64 {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.state.BytesRecorded
+}
+
+func (rt *runtime) recordingCapped() bool {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.recordCapped
 }
 
 func (rt *runtime) waitChild() {
@@ -1216,6 +1285,9 @@ func SpawnDaemon(binary string, cfg Config) error {
 	}
 	if cfg.Hold {
 		args = append(args, "--hold")
+	}
+	if cfg.RecordMaxBytes > 0 {
+		args = append(args, "--record-max", strconv.FormatInt(cfg.RecordMaxBytes, 10))
 	}
 	if cfg.SocketPath != "" {
 		args = append(args, "--socket", cfg.SocketPath)

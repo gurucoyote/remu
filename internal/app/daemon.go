@@ -9,6 +9,7 @@ import (
 func newDaemonCmd() *cobra.Command {
 	var noPrompt bool
 	var hold bool
+	var recordMax int64
 	var rows int
 	var cols int
 
@@ -19,13 +20,14 @@ func newDaemonCmd() *cobra.Command {
 		Args:   requireSessionArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return session.RunDaemon(session.Config{
-				Name:       args[0],
-				Command:    args[1:],
-				NoPrompt:   noPrompt,
-				Rows:       rows,
-				Cols:       cols,
-				Hold:       hold,
-				SocketPath: session.SocketOverride(),
+				Name:           args[0],
+				Command:        args[1:],
+				NoPrompt:       noPrompt,
+				Rows:           rows,
+				Cols:           cols,
+				Hold:           hold,
+				SocketPath:     session.SocketOverride(),
+				RecordMaxBytes: recordMax,
 			})
 		},
 	}
@@ -33,5 +35,6 @@ func newDaemonCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&hold, "hold", false, "keep the daemon alive after the child exits")
 	cmd.Flags().IntVar(&rows, "rows", 0, "initial terminal rows")
 	cmd.Flags().IntVar(&cols, "cols", 0, "initial terminal cols")
+	cmd.Flags().Int64Var(&recordMax, "record-max", defaultRecordMax, "stop recording after this many bytes (0 records everything)")
 	return cmd
 }

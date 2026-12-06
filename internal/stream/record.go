@@ -18,6 +18,10 @@ const (
 	// EventInput marks a write into the PTY. It carries who typed and how many
 	// bytes, never the bytes: input can hold passwords.
 	EventInput EventType = "input"
+	// EventRecordCap marks the point where the recording hit its size limit.
+	// Live output after it is not in the file, and a replay must say so instead
+	// of pretending the screen ended there.
+	EventRecordCap EventType = "record_cap"
 )
 
 // RecordEvent is one line of the session event file: output bytes with the
@@ -32,6 +36,7 @@ type RecordEvent struct {
 	Code      *int      `json:"code,omitempty"`
 	From      string    `json:"from,omitempty"`
 	Bytes     int       `json:"bytes,omitempty"`
+	Limit     int64     `json:"limit,omitempty"`
 }
 
 func WriteEvent(w io.Writer, ev RecordEvent) error {

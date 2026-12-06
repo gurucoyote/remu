@@ -15,6 +15,10 @@ const (
 	ExitCodeControllerClash = 5
 )
 
+// defaultRecordMax caps the recording at 64 MiB: a TUI redraw writes megabytes
+// per second, and an uncapped file fills a disk before anyone notices.
+const defaultRecordMax int64 = 64 << 20
+
 // ErrWaitTimeout reports that a wait condition was not met in time.
 var ErrWaitTimeout = errors.New("timed out waiting for condition")
 

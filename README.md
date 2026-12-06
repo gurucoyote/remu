@@ -314,6 +314,11 @@ works without client ids. If a viewer takes control temporarily, a later
 - `stream.rec` is the raw byte stream, unchanged, for measurements
 - `events.jsonl` is the second truth: every output chunk with its timestamp,
   every `resize` with rows and cols, and the `exit` with the child's code
+- the recording stops at `--record-max` bytes (64 MiB by default, `0` records
+  everything): the session keeps running, clients keep receiving output, one
+  `record_cap` event and a `daemon.log` line say where the file ended; pass the
+  flag before the session name (`start --record-max 0 shared`), because
+  everything after the name belongs to the child command
 - `screen <session>` shows the rendered text of a running session, and rebuilds
   a stopped one from the event file at the geometry that was in force for each
   stretch; recordings that predate the event file fall back to `stream.rec`

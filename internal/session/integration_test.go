@@ -1565,3 +1565,69 @@ func TestIntegrationExtendedTerminalQueriesAreAnsweredCentrally(t *testing.T) {
 		}
 	}
 }
+
+// A cap must stop the recording without stopping the session: the screen keeps
+// updating, the file stays at the limit, and the event file says where it ended.
+func TestIntegrationRecordingStopsAtTheLimit(t *testing.T) {
+	setTempCacheHome(t)
+
+	const limit = 4096
+	name := uniqueTestSessionName("record-cap-int")
+	paths, err := ResolvePaths(name)
+	if err != nil {
+		t.Fatalf("ResolvePaths: %v", err)
+	}
+	startedAt := time.Now()
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- RunDaemon(Config{
+			Name:           name,
+			Command:        []string{"/bin/sh", "-c", "i=0; while [ $i -lt 3000 ]; do echo zeile-$i; i=$((i+1)); done; sleep 5"},
+			NoPrompt:       true,
+			RecordMaxBytes: limit,
+		})
+	}()
+	if err := WaitForControlSocket(paths.SocketPath, startedAt, 3*time.Second); err != nil {
+		t.Fatalf("WaitForControlSocket: %v", err)
+	}
+	td := &testDaemon{name: name, paths: paths, errCh: errCh}
+	defer td.stop(t)
+
+	// The last line proves that live output kept flowing after the cap.
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return strings.Contains(snapshot.Text, "zeile-2999")
+	})
+
+	info, err := os.Stat(paths.RecordPath)
+	if err != nil {
+		t.Fatalf("Stat record: %v", err)
+	}
+	if info.Size() > limit {
+		t.Fatalf("recording is %d bytes, cap was %d", info.Size(), limit)
+	}
+
+	events, err := os.ReadFile(paths.EventsPath)
+	if err != nil {
+		t.Fatalf("ReadFile events: %v", err)
+	}
+	if bytes.Count(events, []byte(`"record_cap"`)) != 1 {
+		t.Fatalf("events must carry exactly one record_cap marker, got:\n%s", tailLines(events, 3))
+	}
+
+	meta, err := ReadMetadata(paths.MetaPath)
+	if err != nil {
+		t.Fatalf("ReadMetadata: %v", err)
+	}
+	if meta.BytesRecorded != limit {
+		t.Fatalf("BytesRecorded %d, want %d", meta.BytesRecorded, limit)
+	}
+}
+
+// tailLines keeps a failure message readable.
+func tailLines(data []byte, n int) string {
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
+}

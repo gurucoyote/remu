@@ -16,6 +16,7 @@ func newNewCmd() *cobra.Command {
 	var viewer bool
 	var clientID string
 	var noPrompt bool
+	var recordMax int64
 
 	cmd := &cobra.Command{
 		Use:   "new <session> [cmd...]",
@@ -38,11 +39,12 @@ func newNewCmd() *cobra.Command {
 			}
 			startedAt := time.Now()
 			if err := session.SpawnDaemon(binary, session.Config{
-				Name:     sessionName,
-				Command:  command,
-				NoPrompt: noPrompt,
-				Rows:     rows,
-				Cols:     cols,
+				Name:           sessionName,
+				Command:        command,
+				NoPrompt:       noPrompt,
+				Rows:           rows,
+				Cols:           cols,
+				RecordMaxBytes: recordMax,
 			}); err != nil {
 				return err
 			}

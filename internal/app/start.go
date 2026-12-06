@@ -13,6 +13,7 @@ import (
 func newStartCmd() *cobra.Command {
 	var noPrompt bool
 	var hold bool
+	var recordMax int64
 
 	cmd := &cobra.Command{
 		Use:   "start <session> [cmd...]",
@@ -37,13 +38,14 @@ func newStartCmd() *cobra.Command {
 			}
 			startedAt := time.Now()
 			if err := session.SpawnDaemon(binary, session.Config{
-				Name:       args[0],
-				Command:    childCommand(args[1:]),
-				NoPrompt:   noPrompt,
-				Rows:       rows,
-				Cols:       cols,
-				Hold:       hold,
-				SocketPath: session.SocketOverride(),
+				Name:           args[0],
+				Command:        childCommand(args[1:]),
+				NoPrompt:       noPrompt,
+				Rows:           rows,
+				Cols:           cols,
+				Hold:           hold,
+				SocketPath:     session.SocketOverride(),
+				RecordMaxBytes: recordMax,
 			}); err != nil {
 				return err
 			}
@@ -62,6 +64,7 @@ func newStartCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&noPrompt, "no-prompt", false, "disable automatic prompt marker injection")
 	cmd.Flags().BoolVar(&hold, "hold", false, "keep the session after the child exits")
+	cmd.Flags().Int64Var(&recordMax, "record-max", defaultRecordMax, "stop recording after this many bytes (0 records everything)")
 	// Everything after the session name belongs to the child command, so
 	// remu start demo bash -lc 'echo hi' passes -lc through instead of
 	// letting cobra reject it as an unknown flag.
