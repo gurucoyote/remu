@@ -49,6 +49,9 @@ func newReplayCmd() *cobra.Command {
 
 			f, err := os.Open(paths.RecordPath)
 			if err != nil {
+				if os.IsNotExist(err) {
+					return fmt.Errorf("session %q has no recording at %s; nothing was recorded, or the folder was removed", sessionName, paths.RecordPath)
+				}
 				return err
 			}
 			defer f.Close()

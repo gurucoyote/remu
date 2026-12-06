@@ -1,8 +1,8 @@
 package app
 
 import (
+	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -23,14 +23,17 @@ func newRemoveCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var failures []string
+			// Keep the errors themselves: flattening them to strings loses the
+			// wrapped type, and `rm` on a missing session then exits 1 instead of
+			// the documented 3.
+			var failures []error
 			for _, sessionName := range targets {
 				if err := removeOneSession(cmd, sessionName); err != nil {
-					failures = append(failures, err.Error())
+					failures = append(failures, err)
 				}
 			}
-			if len(failures) > 0 {
-				return fmt.Errorf("%s", strings.Join(failures, "; "))
+			if err := errors.Join(failures...); err != nil {
+				return err
 			}
 			return nil
 		},

@@ -15,6 +15,7 @@ func NewRootCmd() *cobra.Command {
 		Short:         "Shared PTY/session prototype",
 		Long:          "remu is a Go prototype for shared PTY sessions with explicit handoff and durable replay.",
 		Args:          cobra.ArbitraryArgs,
+		Version:       versionDetail(),
 		RunE:          runAttachOrCreate,
 		SilenceErrors: true,
 		SilenceUsage:  true,
@@ -60,6 +61,7 @@ func NewRootCmd() *cobra.Command {
 		newClearCmd(),
 		newRemoveCmd(),
 		newPruneCmd(),
+		newVersionCmd(),
 		newDetachCmd(),
 		newReleaseCmd(),
 		newReplayCmd(),
@@ -75,8 +77,9 @@ func runAttachOrCreate(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 {
 		return cmd.Help()
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "attach-or-create not implemented yet for session %q\n", args[0])
-	return nil
+	// A bare word here is a session name, not a command, so a typo looks like a
+	// silent no-op. Say both readings and point at the help.
+	return usageError("unknown command or session %q: there is no command with that name and no such session; run remu --help for the commands", args[0])
 }
 
 func requireSessionArg(_ *cobra.Command, args []string) error {

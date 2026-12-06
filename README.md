@@ -124,12 +124,18 @@ control:
 - if an attached client owns input, `send` refuses and names that client unless
   `--force` is given
 
-Exit codes of `send`:
+Exit codes, the same across commands:
 
-- 0 input written
-- 2 bad invocation (no or several of `--text`, `--raw`, `--key`; unknown key)
-- 3 session missing or stopped
+- 0 the command did what it said
+- 1 anything else that failed (a missing file, a failed write)
+- 2 bad invocation: unknown flag, missing argument, unknown command or session
+- 3 the session is missing, stopped, or its daemon is gone
+- 4 a wait ran into its timeout
 - 5 an attached client controls the session and `--force` was not given
+- with `wait --exit` the child's own exit code is the answer
+
+`remu version` (or `--version`) prints the build: version, platform, VCS
+revision and whether the tree had uncommitted changes.
 
 Driving a TUI works the same way, for example `vim`:
 
