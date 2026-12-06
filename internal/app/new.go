@@ -45,6 +45,7 @@ func newNewCmd() *cobra.Command {
 				Rows:           rows,
 				Cols:           cols,
 				RecordMaxBytes: recordMax,
+				SocketPath:     session.SocketOverride(),
 			}); err != nil {
 				return err
 			}

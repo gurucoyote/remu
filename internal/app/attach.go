@@ -60,6 +60,9 @@ func newAttachCmd() *cobra.Command {
 				NoPrompt: meta.NoPrompt,
 				Rows:     rows,
 				Cols:     cols,
+				// Restarting a stopped session honours the same address as start,
+				// otherwise the caller waits for a socket the daemon never binds.
+				SocketPath: session.SocketOverride(),
 			}); err != nil {
 				return err
 			}
