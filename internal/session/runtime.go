@@ -131,7 +131,14 @@ func RunDaemon(cfg Config) error {
 		rt.shutdown()
 	}()
 
-	return rt.serve()
+	// A failure before the listener exists (a socket path over the limit, a
+	// missing permission) must not leave the child running: cleanup waits for
+	// recordDone, which only ends when the PTY reader does.
+	if err := rt.serve(); err != nil {
+		rt.shutdown()
+		return err
+	}
+	return nil
 }
 
 // shutdown ends the daemon from the outside: running false, socket removed,
