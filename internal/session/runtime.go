@@ -475,7 +475,7 @@ func (rt *runtime) handleAttachConn(conn net.Conn, dec *json.Decoder, req protoc
 	if snapshot.Text != "" {
 		if err := cc.encode(protocol.OutputMessage{
 			Type:    protocol.MessageOutput,
-			Payload: termstate.RenderForTerminal(snapshot),
+			Payload: termstate.RepaintForTerminal(snapshot),
 		}); err != nil {
 			cc.close()
 			return err

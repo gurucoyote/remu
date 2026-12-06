@@ -435,6 +435,21 @@ func RenderForTerminal(snapshot Snapshot) []byte {
 	return []byte(buf.String())
 }
 
+// RepaintForTerminal is what an attaching viewer gets: the child's screen mode
+// plus the text redraw. A viewer of vim has to end up in the alternate screen,
+// otherwise a later 1049l from the child wipes the terminal and the human loses
+// the shell behind it.
+func RepaintForTerminal(snapshot Snapshot) []byte {
+	var buf strings.Builder
+	if snapshot.Alternate {
+		buf.WriteString("\x1b[?1049h")
+	} else {
+		buf.WriteString("\x1b[?1049l")
+	}
+	buf.Write(RenderForTerminal(snapshot))
+	return []byte(buf.String())
+}
+
 func max(a, b int) int {
 	if a > b {
 		return a

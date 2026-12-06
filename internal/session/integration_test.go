@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"encoding/json"
 	"net"
 	"os"
@@ -498,6 +499,83 @@ func TestIntegrationQueryScreenRestoresPrimaryAfterAlternateExit(t *testing.T) {
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
+}
+
+// Attaching to a session in the alternate screen has to put the viewer's
+// terminal there too; otherwise the child's later 1049l wipes the human's shell.
+func TestIntegrationAttachPayloadCarriesTheAlternateScreen(t *testing.T) {
+	setTempCacheHome(t)
+
+	command := []string{"/bin/sh", "-c", "printf '\\033[?1049h\\033[2J\\033[Halt view'; sleep 5"}
+	td := startTestDaemon(t, uniqueTestSessionName("attach-alt-int"), command, true)
+	defer td.stop(t)
+
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return snapshot.Alternate && strings.Contains(snapshot.Text, "alt view")
+	})
+
+	payload := attachPayload(t, td.paths, td.name, "viewer")
+	if !bytes.HasPrefix(payload, []byte("\x1b[?1049h")) {
+		t.Fatalf("attach payload does not enter the alternate screen: %q", payload)
+	}
+	if !strings.Contains(string(payload), "alt view") {
+		t.Fatalf("attach payload lost the screen text: %q", payload)
+	}
+}
+
+func TestIntegrationAttachPayloadLeavesTheAlternateScreenForANormalSession(t *testing.T) {
+	setTempCacheHome(t)
+
+	command := []string{"/bin/sh", "-c", "printf 'hallo\\n'; sleep 5"}
+	td := startTestDaemon(t, uniqueTestSessionName("attach-normal-int"), command, true)
+	defer td.stop(t)
+
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return !snapshot.Alternate && strings.Contains(snapshot.Text, "hallo")
+	})
+
+	payload := attachPayload(t, td.paths, td.name, "viewer")
+	if !bytes.HasPrefix(payload, []byte("\x1b[?1049l")) {
+		t.Fatalf("attach payload does not leave the alternate screen: %q", payload)
+	}
+	if bytes.Contains(payload, []byte("\x1b[?1049h")) {
+		t.Fatalf("attach payload enters the alternate screen for a normal session: %q", payload)
+	}
+}
+
+// attachPayload attaches a plain viewer and returns the first output message,
+// which is the repaint the viewer's terminal would draw.
+func attachPayload(t *testing.T, paths Paths, sessionName, clientID string) []byte {
+	t.Helper()
+	conn, err := DialControl(paths.SocketPath)
+	if err != nil {
+		t.Fatalf("DialControl: %v", err)
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatalf("SetDeadline: %v", err)
+	}
+	if err := SendJSON(conn, protocol.AttachRequest{
+		Type:        protocol.MessageAttachReq,
+		Session:     sessionName,
+		ClientID:    clientID,
+		WantControl: false,
+		Size:        protocol.Size{Rows: 24, Cols: 80},
+	}); err != nil {
+		t.Fatalf("SendJSON attach: %v", err)
+	}
+	resp, err := ReadJSON[protocol.AttachResponse](conn)
+	if err != nil {
+		t.Fatalf("ReadJSON attach response: %v", err)
+	}
+	if !resp.OK {
+		t.Fatalf("attach response not ok: %+v", resp)
+	}
+	msg, err := ReadJSON[protocol.OutputMessage](conn)
+	if err != nil {
+		t.Fatalf("ReadJSON output message: %v", err)
+	}
+	return msg.Payload
 }
 
 func TestIntegrationQueryScreenTracksLess(t *testing.T) {

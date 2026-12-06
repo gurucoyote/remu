@@ -122,6 +122,12 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 		fmt.Fprintf(os.Stderr, "remu: %s\n", resp.Message)
 	}
 
+	// Leave the shared screen as we found it: the alternative screen restored,
+	// the cursor visible again, whatever the child was doing.
+	defer func() {
+		_, _ = os.Stdout.Write([]byte("\x1b[?1049l\x1b[?25h"))
+	}()
+
 	oldState, err := term.MakeRaw(int(os.Stdin.Fd()))
 	if err == nil {
 		defer term.Restore(int(os.Stdin.Fd()), oldState)
