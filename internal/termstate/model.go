@@ -450,6 +450,116 @@ func RepaintForTerminal(snapshot Snapshot) []byte {
 	return []byte(buf.String())
 }
 
+// RepaintStyledForTerminal is RepaintForTerminal with colours and attributes:
+// the viewer gets the same spans the sidecar reports, as SGR sequences. Colour
+// values are truecolour, so a 256-colour palette entry arrives as the RGB the
+// model resolved it to.
+func RepaintStyledForTerminal(s StyledSnapshot) []byte {
+	var buf strings.Builder
+	if s.Alternate {
+		buf.WriteString("\x1b[?1049h")
+	} else {
+		buf.WriteString("\x1b[?1049l")
+	}
+	buf.WriteString("\x1b[H\x1b[2J")
+
+	byRow := make(map[int][]Span, len(s.Spans))
+	for _, span := range s.Spans {
+		byRow[span.Row] = append(byRow[span.Row], span)
+	}
+	lines := strings.Split(s.Text, "\n")
+	for row := range lines {
+		buf.WriteString(fmt.Sprintf("\x1b[%d;1H", row+1))
+		col := 1
+		for _, span := range byRow[row+1] {
+			if span.Text == "" {
+				continue
+			}
+			if span.Col > col {
+				buf.WriteString(strings.Repeat(" ", span.Col-col))
+			}
+			buf.WriteString(spanSGR(span))
+			if span.Link != "" {
+				buf.WriteString("\x1b]8;;" + span.Link + "\x1b\\")
+			}
+			buf.WriteString(span.Text)
+			if span.Link != "" {
+				buf.WriteString("\x1b]8;;\x1b\\")
+			}
+			buf.WriteString("\x1b[0m")
+			col = span.Col + utf8.RuneCountInString(span.Text)
+		}
+		buf.WriteString("\x1b[K")
+	}
+	buf.WriteString(fmt.Sprintf("\x1b[%d;%dH", max(s.CursorRow, 1), max(s.CursorCol, 1)))
+	return []byte(buf.String())
+}
+
+// spanSGR turns one span into an SGR sequence starting with a reset, so no
+// attribute leaks from the span before it.
+func spanSGR(span Span) string {
+	params := []string{"0"}
+	if span.Bold {
+		params = append(params, "1")
+	}
+	if span.Dim {
+		params = append(params, "2")
+	}
+	if span.Italic {
+		params = append(params, "3")
+	}
+	switch span.Underline {
+	case "":
+	case "double":
+		params = append(params, "21")
+	default:
+		params = append(params, "4")
+	}
+	if span.Reverse {
+		params = append(params, "7")
+	}
+	if span.Strikethrough {
+		params = append(params, "9")
+	}
+	var buf strings.Builder
+	buf.WriteString("\x1b[" + strings.Join(params, ";") + "m")
+	if r, g, b, ok := parseHexColor(span.Fg); ok {
+		fmt.Fprintf(&buf, "\x1b[38;2;%d;%d;%dm", r, g, b)
+	}
+	if r, g, b, ok := parseHexColor(span.Bg); ok {
+		fmt.Fprintf(&buf, "\x1b[48;2;%d;%d;%dm", r, g, b)
+	}
+	return buf.String()
+}
+
+func parseHexColor(value string) (r, g, b int, ok bool) {
+	if len(value) != 7 || value[0] != '#' {
+		return 0, 0, 0, false
+	}
+	var rgb [3]uint8
+	for i := 0; i < 3; i++ {
+		hi, okHi := hexDigit(value[1+i*2])
+		lo, okLo := hexDigit(value[2+i*2])
+		if !okHi || !okLo {
+			return 0, 0, 0, false
+		}
+		rgb[i] = hi<<4 | lo
+	}
+	return int(rgb[0]), int(rgb[1]), int(rgb[2]), true
+}
+
+func hexDigit(c byte) (uint8, bool) {
+	switch {
+	case c >= '0' && c <= '9':
+		return c - '0', true
+	case c >= 'a' && c <= 'f':
+		return c - 'a' + 10, true
+	case c >= 'A' && c <= 'F':
+		return c - 'A' + 10, true
+	}
+	return 0, false
+}
+
 func max(a, b int) int {
 	if a > b {
 		return a

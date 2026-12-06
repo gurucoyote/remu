@@ -543,6 +543,25 @@ func TestIntegrationAttachPayloadLeavesTheAlternateScreenForANormalSession(t *te
 	}
 }
 
+func TestIntegrationAttachPayloadCarriesColours(t *testing.T) {
+	setTempCacheHome(t)
+
+	command := []string{"/bin/sh", "-c", "printf '\\033[31mrot\\033[0m und \\033[1;44mblau\\033[0m\\n'; sleep 5"}
+	td := startTestDaemon(t, uniqueTestSessionName("attach-color-int"), command, true)
+	defer td.stop(t)
+
+	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
+		return strings.Contains(snapshot.Text, "rot und blau")
+	})
+
+	payload := attachPayload(t, td.paths, td.name, "viewer")
+	for _, want := range []string{"\x1b[38;2;", "\x1b[48;2;", "rot", "blau"} {
+		if !bytes.Contains(payload, []byte(want)) {
+			t.Fatalf("attach payload lacks %q: %q", want, payload)
+		}
+	}
+}
+
 // attachPayload attaches a plain viewer and returns the first output message,
 // which is the repaint the viewer's terminal would draw.
 func attachPayload(t *testing.T, paths Paths, sessionName, clientID string) []byte {

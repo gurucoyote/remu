@@ -377,9 +377,10 @@ PS1='$(bin/remu prompt)'"$PS1"
   answer is the same with and without a client, but it follows the model when
   model and reality differ
 - full-screen TUIs work through the shared PTY and are covered by tests
-  (`vim`, `vi`, `less`, live resize); a viewer that attaches gets text, cursor
-  and the right screen mode (alternate screen included), but not the colours,
-  and leaves the alternate screen again on detach
+  (`vim`, `vi`, `less`, live resize); a viewer that attaches gets text, cursor,
+  the right screen mode and the colours and attributes as they were last drawn
+  (sent as truecolour, so a 16-colour terminal approximates), and leaves the
+  alternate screen again on detach
 - the next major boundary is terminal query/response behaviour for TUIs that
   probe the terminal more deeply; `remu` models output more than it emulates a
   full terminal

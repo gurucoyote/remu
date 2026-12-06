@@ -471,11 +471,11 @@ func (rt *runtime) handleAttachConn(conn net.Conn, dec *json.Decoder, req protoc
 		cc.close()
 		return err
 	}
-	snapshot := rt.term.Snapshot()
-	if snapshot.Text != "" {
+	styled := rt.term.Styled()
+	if styled.Text != "" {
 		if err := cc.encode(protocol.OutputMessage{
 			Type:    protocol.MessageOutput,
-			Payload: termstate.RepaintForTerminal(snapshot),
+			Payload: termstate.RepaintStyledForTerminal(styled),
 		}); err != nil {
 			cc.close()
 			return err
