@@ -1598,7 +1598,7 @@ func TestIntegrationRecordingStopsAtTheLimit(t *testing.T) {
 	go func() {
 		errCh <- RunDaemon(Config{
 			Name:           name,
-			Command:        []string{"/bin/sh", "-c", "i=0; while [ $i -lt 3000 ]; do echo zeile-$i; i=$((i+1)); done; sleep 0.5"},
+			Command:        []string{"/bin/sh", "-c", "i=0; while [ $i -lt 3000 ]; do echo zeile-$i; i=$((i+1)); done; sleep 3"},
 			NoPrompt:       true,
 			RecordMaxBytes: limit,
 		})

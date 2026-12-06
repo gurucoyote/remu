@@ -426,3 +426,31 @@ depends on those gets silence, not a made-up answer.
   ones (palette, clipboard, XTVERSION, kitty graphics) get silence, so a TUI
   that needs them degrades instead of being lied to; `remu` models output more
   than it emulates a full terminal
+
+## Embedding remu (library mode)
+
+A harness (lait and others) can embed remu instead of starting the binary:
+
+```go
+s, err := remu.Start(remu.Config{
+    Name:    "agent",
+    Command: []string{"/path/to/akmesh-shell", "sh"},
+    CacheHome: dir,   // or leave empty and set REMU_CACHE_HOME
+})
+defer s.Stop()
+s.Send("ls")
+match, err := s.WaitText(ctx, "README", 5*time.Second)
+snap, err := s.Screen()
+```
+
+The daemon runs as a goroutine in the harness process, so the session ends with
+the harness: stopping goes over the control socket (`stop_req`), never by
+signalling a pid that is the caller's own; and if the harness dies hard, closing
+the PTY master sends SIGHUP to the child. The standalone binary keeps the same
+socket stop; the signal path stays only as a fallback for daemons it does not
+own.
+
+The agent gets text in and text out - send, screen, wait, stop - and no shell;
+the shell that runs underneath is the command the harness chose. remu does not
+sandbox that child: if the child must be confined, start a confined one
+(`akmesh-shell` applies its policy itself).
