@@ -210,6 +210,26 @@ Deliberately missing: panes, windows, layouts, keybindings, `attach-session`,
 `new-session` and the control mode (`-CC`). Those need a server architecture
 remu does not have; the idea is written down in `planning/transport.md`.
 
+## Script mode: one call
+
+`remu expect` does send, wait and compare in one command, so a shell script
+needs one exit status instead of a chain:
+
+```sh
+bin/remu expect demo --send 'ls -l' --wait 'total' --reject 'Permission denied'
+```
+
+- `--send TEXT` is typed first, with Enter (`--no-enter` suppresses it).
+- `--wait TEXT` must appear on the rendered screen.
+- `--reject TEXT` fails as soon as it appears and is checked before `--wait`, so
+  a failure can never be read as success.
+- `--timeout` defaults to 10s; `0` waits without limit. `--case-sensitive`
+  matches exactly, `--force` sends while another client controls the session.
+- `--json` prints the versioned result from `planning/agent-json-v1.md`.
+
+Exit codes: 0 matched, 1 rejection text found, 2 wrong call, 3 session missing,
+4 timeout. A script that needs several steps calls `expect` once per step.
+
 ## Attached controls
 
 - `Ctrl-G c` force-take control

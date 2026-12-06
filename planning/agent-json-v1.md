@@ -30,6 +30,28 @@ One object:
 - `bytes_recorded` (number): bytes in `stream.rec`.
 - `record_path` (string): absolute path of the raw recording.
 
+## expect --json
+
+`remu expect` prints one object when `--json` is given:
+
+```json
+{
+  "version": 1,
+  "session": "demo",
+  "condition": "expect",
+  "matched": true,
+  "rejected": false,
+  "text": "total 4",
+  "line": 3,
+  "column": 1,
+  "at": "2026-12-06T11:37:06.504174533+01:00"
+}
+```
+
+`text` is the whole screen line that contained the match, the same text `wait`
+reports. `matched` and `rejected` are never both true. A timeout prints no
+object: it is exit code 4 with a message.
+
 ## list --json
 
 `{"version": 1, "sessions": [...status objects...]}`, sorted by name. The

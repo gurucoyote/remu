@@ -179,6 +179,9 @@ Attributen und JSON-Schema (remu-anv, Schema in `planning/screen-json-v1.md`).
 Aus der Liste vom 05.12.2026 abends sind die ersten drei Stufen umgesetzt:
 maschinenlesbare Statusausgaben (remu-d49), Schirmvergleich mit `diff` und
 `wait --changed` (remu-1p1) und der Haltemodus `start --hold` (remu-c6l).
+Dazu am 06.12.2026: Fernzugriff über einen expliziten Socket und ssh-StreamLocal
+(remu-2z1 mit .1 und .2), tmux-Kommandos (remu-2z1.3) und der Skriptmodus
+`remu expect` (remu-ak5).
 
 ## Namenskandidaten (Bazaarat-Deck, 05.12.2026)
 
