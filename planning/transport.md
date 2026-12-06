@@ -85,9 +85,15 @@ tmux auf einen remu-Share zugreift.
 
 remu-2z1.1 ist umgesetzt: `--socket` und `REMU_SOCKET` setzen die Adresse, die
 übrigen Dateien werden neben dem Socket gesucht, und status, screen, send, wait
-und attach antworten aus dem Daemon, auch ohne Metadaten. Am Binary geprüft mit
-einem Symlink als Stellvertreter für die Weiterleitung; Details in der
-Close-Begründung des Tickets.
+und attach antworten aus dem Daemon, auch ohne Metadaten.
+
+remu-2z1.2 ebenfalls: mit einem Wegwerf-sshd auf 127.0.0.1:2244 sind `-L` und
+`-R` am echten ssh geprüft (Status, Screen, Send, Wait, Diff, List über die
+weitergeleitete Socketdatei). Zwei gemessene Bedingungen stehen im README: die
+Rückrichtung braucht `AllowStreamLocalForwarding all` (mit `AllowTcpForwarding
+local` verweigert sshd den Remote-Bind), und der Client braucht
+`StreamLocalBindUnlink=yes`. Das Pfadlimit von etwa 107 Byte ist gemessen; `start`
+nennt bei einem Bind-Fehler jetzt die Zeile aus `daemon.log`.
 
 ## Offene Fragen
 

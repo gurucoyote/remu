@@ -1,6 +1,7 @@
 package session
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -54,5 +55,22 @@ func TestResolvePathsWithSocket(t *testing.T) {
 	}
 	if overridden.SocketPath != socket {
 		t.Fatalf("override not used: socket %q, want %q", overridden.SocketPath, socket)
+	}
+}
+
+// A start that fails before the socket exists leaves only the daemon log; the
+// last line is what the user has to see.
+func TestDaemonLogTail(t *testing.T) {
+	dir := tempDir(t)
+	paths := Paths{SessionDir: dir}
+	if got := DaemonLogTail(paths); got != "" {
+		t.Fatalf("missing log returned %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "daemon.log"), []byte("remu: first\nremu: listen unix /x/control.sock: bind: invalid argument\n\n"), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	want := "listen unix /x/control.sock: bind: invalid argument"
+	if got := DaemonLogTail(paths); got != want {
+		t.Fatalf("tail %q, want %q", got, want)
 	}
 }

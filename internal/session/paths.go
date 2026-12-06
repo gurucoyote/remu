@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const toolName = "remu"
@@ -48,6 +49,22 @@ func DefaultBaseDir() (string, error) {
 // by SetSocketOverride.
 func ResolvePaths(sessionName string) (Paths, error) {
 	return ResolvePathsWith(sessionName, socketOverride)
+}
+
+// DaemonLogTail returns the last non-empty line of the daemon log, so a failed
+// start can say why the daemon died instead of only that no socket appeared.
+func DaemonLogTail(paths Paths) string {
+	data, err := os.ReadFile(filepath.Join(paths.SessionDir, "daemon.log"))
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if line := strings.TrimSpace(lines[i]); line != "" {
+			return strings.TrimPrefix(line, "remu: ")
+		}
+	}
+	return ""
 }
 
 // ResolvePathsWith resolves a session whose control socket lives at socketPath.

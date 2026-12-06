@@ -165,6 +165,29 @@ ssh -L /home/me/remu.sock:/home/me/.cache/remu/sessions/demo/control.sock host
 bin/remu status --socket /home/me/remu.sock demo
 ```
 
+### What was measured
+
+Probe on 06.12.2026 with a throwaway `sshd` on `127.0.0.1:2244` (own host key,
+own config) and a session whose socket lived in its own directory. The client
+used only the forwarded socket file, never the session folder:
+
+- `ssh -N -L <local.sock>:<remote.sock>` works: `status`, `screen`,
+  `screen --json`, `send`, `wait --text`, `diff` and `list` all answer.
+- `ssh -N -R <remote.sock>:<local.sock>` works in the other direction.
+- The server must allow stream-local forwarding in that direction. With
+  `AllowTcpForwarding local` in `sshd_config`, the reverse direction is refused
+  ("request to remote forward to path ... was denied"); `AllowStreamLocalForwarding
+  all` plus `AllowTcpForwarding yes` made it work.
+- The client needs `-o StreamLocalBindUnlink=yes`, otherwise a leftover socket
+  file blocks the bind.
+- A socket path over roughly 107 bytes fails with `bind: invalid argument`;
+  `start` now names that line from `daemon.log` instead of only reporting that
+  no socket appeared.
+
+Honest limit: client and server were on the same machine, so this proves the
+forwarding and the client end, not a real network's latency or path length
+across operating systems.
+
 ## Attached controls
 
 - `Ctrl-G c` force-take control

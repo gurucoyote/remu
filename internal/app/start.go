@@ -48,6 +48,11 @@ func newStartCmd() *cobra.Command {
 				return err
 			}
 			if err := session.WaitForControlSocket(paths.SocketPath, startedAt, 3*time.Second); err != nil {
+				// A daemon that dies while listening (a socket path over the
+				// ~107 byte limit, for instance) leaves only its log behind.
+				if tail := session.DaemonLogTail(paths); tail != "" {
+					return fmt.Errorf("%w: %s", err, tail)
+				}
 				return err
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "started session %q\n", args[0])
