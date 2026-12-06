@@ -54,7 +54,7 @@ The system should preserve the strongest property of `atch`:
 - one real PTY running the shell or command
 - multiple local clients can attach to the same live session
 - raw terminal I/O is preserved for the live attached clients
-- the terminal stream is durably recorded so past interaction can be replayed later
+- the session can record the terminal stream so a past interaction can be replayed later, but only when recording was explicitly asked for
 
 On top of that, add a sidecar terminal-state layer:
 
@@ -65,7 +65,7 @@ On top of that, add a sidecar terminal-state layer:
 This aims to combine:
 
 - `atch`-style transparent shared PTY access
-- `atch`-style durable session history and replay
+- explicit, opt-in session recording and replay (the capability `atch` gives, not its default)
 - enough rendered-screen understanding to make TUI observation and assistance practical
 - a path toward a screen-reader/review tool similar in spirit to `yasr` / `fenrir`
 
@@ -121,7 +121,7 @@ This layer should be designed around a shared terminal situation rather than `tm
 - multiple participants
 - explicit control ownership
 - inspectable session state
-- durable recorded history
+- recorded history, only when recording was asked for
 
 ### 2. Raw stream fanout
 
@@ -135,11 +135,14 @@ Principle:
 
 This preserves compatibility with advanced terminal features better than tmux-style full mediation.
 
-The recording layer should be treated as part of the first-class session substrate:
+The recording layer belongs to the first-class session substrate as a capability, not as a default. It stays off unless someone asks for it:
 
-- append raw PTY output durably
-- record enough timing and resize metadata to support useful replay
-- allow later inspection/replay even after the live session has ended or disconnected
+- recording appends raw PTY output durably, including everything typed into the child
+- it records enough timing and resize metadata to support useful replay
+- it allows later inspection/replay even after the live session has ended or disconnected
+- it is switched on explicitly, at start or at runtime, and its state is visible in `status` - never silently on
+
+Why opt-in: the stream holds everything the child printed and everything typed into it, including passwords, tokens and private text. A capture nobody asked for is keylogger territory, and a shared session is exactly the setting where the other participant does not expect a transcript. The live screen model covers the function remu exists for - one shared session, observation, measurement. Durable history is an extra that the requester turns on, and turning it off must leave the live session untouched.
 
 ### 3. Terminal-state sidecar
 
@@ -269,8 +272,8 @@ The main lesson is to keep the layers separate from the beginning.
 - one active input owner at a time
 - acquire/release semantics
 - release on detach/disconnect
-- durable raw-stream recording enabled by default
-- replay of prior session output after disconnect or process exit
+- opt-in raw-stream recording, off unless requested
+- replay of prior session output after disconnect or process exit, for the time recording was on
 - no screen model yet required
 
 ### Milestone 2: Sidecar rendered screen snapshots
@@ -309,7 +312,7 @@ This means:
 - define a control protocol early
 - keep input ownership explicit
 - preserve raw stream fidelity
-- treat recording/replay as part of the core session contract
+- keep recording/replay in the core contract as an opt-in capability, off by default
 - add rendered-screen modeling only as a sidecar
 
 The special key sequence for grab/release can exist in the human client, but internally it should map to explicit control messages such as:
@@ -331,7 +334,7 @@ The unit of the system is not a pane or window. It is a shared terminal situatio
 - one shell or TUI process world
 - multiple participants
 - explicit control state
-- durable stream history
+- opt-in stream history
 - optional machine-readable rendered state
 - later, alternate presentations such as review mode or speech
 
@@ -352,7 +355,8 @@ Required signs:
 - attach/detach is reliable
 - ownership is clear
 - handoff for passwords/prompts is low-friction
-- recording/replay preserves useful context after disconnect or session exit
+- recording, when explicitly enabled, preserves useful context after disconnect or session exit
+- with recording off, a stopped session has no screen left and `status` says so
 - the system feels safer and simpler than using `tmux` for the same purpose
 
 If this fails, the foundation is wrong and later layers should not be added yet.
@@ -388,7 +392,7 @@ If this fails, accessibility features need rethinking before they grow further.
 ## Key design constraints
 
 - Preserve raw stream fidelity for live attached terminals.
-- Make durable recording/replay part of the first-layer session substrate.
+- Keep durable recording/replay in the first-layer substrate as an opt-in capability: off by default, state visible, no silent capture.
 - Keep screen modeling as a sidecar, not the user-facing transport.
 - Avoid tmux-style pane/window complexity unless it becomes unavoidable.
 - Design for local same-user collaboration first.
@@ -402,6 +406,7 @@ If this fails, accessibility features need rethinking before they grow further.
 - Which Go VT parser / terminal emulator library is the best fit?
 - How much terminal attribute state is needed in the first screen model?
 - Should scrollback belong to the raw session layer, the terminal-state layer, or both?
+- Which shape takes the recording switch: a flag at start, a `record on|off` command at runtime, or both - and what does a stopped session report when no recording exists?
 - What should the observer protocol look like for low-friction agent use?
 - When input arbitration is added later, should it be ownership-based or mode-based?
 - How should speech/review keybindings coexist with raw terminal passthrough?
