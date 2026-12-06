@@ -37,8 +37,9 @@ type Config struct {
 	// tree; the other session files sit next to the socket.
 	SocketPath string
 	// RecordMaxBytes stops the recording once it holds this many bytes; the
-	// session keeps running and clients keep receiving output. Zero records
-	// everything. A TUI that redraws constantly writes megabytes per second, so
+	// session keeps running and clients keep receiving output. Zero means no
+	// cap here; the CLI always passes an explicit value, so its 0 reaches the
+	// daemon as 0 and really disables the default cap. A TUI that redraws constantly writes megabytes per second, so
 	// an uncapped recording fills a disk within minutes.
 	RecordMaxBytes int64
 }
@@ -1346,6 +1347,21 @@ func readTail(path string, maxBytes int64) ([]byte, error) {
 	return data, nil
 }
 
+// daemonArgs builds the daemon command line. The record cap is always passed,
+// including a deliberate zero: leaving it out let the daemon fall back to its
+// 64 MiB default, so "--record-max 0" meant the opposite of what it says.
+func daemonArgs(cfg Config) []string {
+	args := []string{"daemon", cfg.Name}
+	if cfg.NoPrompt {
+		args = append(args, "--no-prompt")
+	}
+	if cfg.Hold {
+		args = append(args, "--hold")
+	}
+	args = append(args, "--record-max", strconv.FormatInt(cfg.RecordMaxBytes, 10))
+	return args
+}
+
 func SpawnDaemon(binary string, cfg Config) error {
 	paths, err := ResolvePaths(cfg.Name)
 	if err != nil {
@@ -1355,16 +1371,7 @@ func SpawnDaemon(binary string, cfg Config) error {
 		return err
 	}
 
-	args := []string{"daemon", cfg.Name}
-	if cfg.NoPrompt {
-		args = append(args, "--no-prompt")
-	}
-	if cfg.Hold {
-		args = append(args, "--hold")
-	}
-	if cfg.RecordMaxBytes > 0 {
-		args = append(args, "--record-max", strconv.FormatInt(cfg.RecordMaxBytes, 10))
-	}
+	args := daemonArgs(cfg)
 	if cfg.SocketPath != "" {
 		args = append(args, "--socket", cfg.SocketPath)
 	}

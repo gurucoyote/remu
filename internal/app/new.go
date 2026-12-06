@@ -63,6 +63,7 @@ func newNewCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&force, "force", false, "steal control if another controller is present")
 	cmd.Flags().BoolVar(&viewer, "viewer", false, "attach as viewer")
 	cmd.Flags().StringVar(&clientID, "client-id", "", "explicit client id")
+	cmd.Flags().Int64Var(&recordMax, "record-max", defaultRecordMax, "stop recording after this many bytes (0 records everything)")
 	cmd.Flags().BoolVar(&noPrompt, "no-prompt", false, "disable automatic prompt marker injection")
 	cmd.Flags().SetInterspersed(false)
 	return cmd
