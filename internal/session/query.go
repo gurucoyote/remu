@@ -38,6 +38,13 @@ func (r *terminalQueryResponder) Process(chunk []byte) ([]byte, [][]byte) {
 			r.pending = append(r.pending[:0], data[cursor:]...)
 			cursor = len(data)
 		case consumed > 0:
+			// A lone ESC that was forwarded as text would merge with the text
+			// that follows the swallowed query and read as a new query to the
+			// viewer's terminal (fuzz case: ESC ESC [ c [ c). Drop that stray
+			// ESC: on its own it draws nothing.
+			if buffered := out.Bytes(); len(buffered) > 0 && buffered[len(buffered)-1] == 0x1b {
+				out.Truncate(len(buffered) - 1)
+			}
 			if len(forward) > 0 {
 				out.Write(forward)
 			}

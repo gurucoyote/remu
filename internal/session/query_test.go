@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"testing"
 )
 
@@ -130,5 +131,21 @@ func TestTerminalQueryResponderAnswersModeReport(t *testing.T) {
 	forwarded, replies = r.Process([]byte("\x1b[?ab$p"))
 	if string(forwarded) != "\x1b[?ab$p" || len(replies) != 0 {
 		t.Fatalf("non-numeric mode must pass through: forwarded=%q replies=%#v", string(forwarded), replies)
+	}
+}
+
+// Regression from the fuzz target: a literal ESC followed by a query and text
+// must not leave a query in the viewer stream (ESC + "[c" reads as DA1 again).
+func TestTerminalQueryResponderDoesNotLeaveAQueryBehind(t *testing.T) {
+	var r terminalQueryResponder
+	forwarded, replies := r.Process([]byte("\x1b\x1b[c[c"))
+	if len(replies) != 1 || string(replies[0]) != defaultDA1Response {
+		t.Fatalf("replies = %#v, want one DA1 answer", replies)
+	}
+	if bytes.Contains(forwarded, []byte("\x1b[c")) {
+		t.Fatalf("forwarded %q still holds a DA1 query", forwarded)
+	}
+	if string(forwarded) != "[c" {
+		t.Fatalf("forwarded %q, want the remaining text %q", forwarded, "[c")
 	}
 }
