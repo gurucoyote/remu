@@ -1518,3 +1518,50 @@ func requireCommand(t *testing.T, name string) {
 		t.Skipf("%s not installed: %v", name, err)
 	}
 }
+
+// A child that asks for terminal identity, window size and a mode report gets
+// all three answers from the daemon, and an attached client sees none of the
+// questions.
+func TestIntegrationExtendedTerminalQueriesAreAnsweredCentrally(t *testing.T) {
+	setTempCacheHome(t)
+
+	replyPath := filepath.Join(tempDir(t), "extended-queries.reply")
+	command := []string{
+		"/bin/sh",
+		"-c",
+		"oldstty=$(stty -g); " +
+			"stty -icanon -echo min 0 time 5; " +
+			"printf '\\033[c\\033[18t\\033[14t\\033[?2026$p'; " +
+			"dd bs=1 count=200 of=" + shellQuote(replyPath) + " 2>/dev/null; " +
+			"stty \"$oldstty\"; " +
+			"sleep 5",
+	}
+	td := startTestDaemon(t, uniqueTestSessionName("extended-queries-int"), command, true)
+	defer td.stop(t)
+
+	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
+	defer c1.close()
+
+	waitForFileContains(t, replyPath, "\x1b[?62;22c")
+	reply, err := os.ReadFile(replyPath)
+	if err != nil {
+		t.Fatalf("ReadFile reply: %v", err)
+	}
+	for _, want := range []string{"\x1b[?62;22c", "\x1b[8;", "\x1b[4;", "2026;0$y"} {
+		if !bytes.Contains(reply, []byte(want)) {
+			t.Fatalf("reply %q lacks %q", reply, want)
+		}
+	}
+	// Exactly one answer per question: a second one would confuse the reader.
+	if got := bytes.Count(reply, []byte("\x1b[8;")); got != 1 {
+		t.Fatalf("size answer appears %d times, want 1: %q", got, reply)
+	}
+	if got := bytes.Count(reply, []byte("\x1b[4;")); got != 1 {
+		t.Fatalf("pixel answer appears %d times, want 1: %q", got, reply)
+	}
+	for _, query := range []string{"\x1b[c", "\x1b[18t", "\x1b[14t", "\x1b[?2026$p"} {
+		if c1.outputContains(query) {
+			t.Fatalf("client saw the query %q; it must be answered centrally", query)
+		}
+	}
+}

@@ -1,8 +1,14 @@
 package session
 
-import "bytes"
+import (
+	"bytes"
+	"strings"
+)
 
 const (
+	// defaultDA1Response answers "what terminal are you": VT220 with ANSI colour,
+	// which is what most TUIs accept as good enough.
+	defaultDA1Response     = "\x1b[?62;22c"
 	defaultDA2Response     = "\x1b[>0;115;0c"
 	defaultForegroundReply = "\x1b]10;rgb:ffff/ffff/ffff\x07"
 	defaultBackgroundReply = "\x1b]11;rgb:0000/0000/0000\x07"
@@ -84,9 +90,19 @@ func filterCSIQuery(data []byte) (int, []byte, []byte, bool) {
 	}
 
 	seq := data[:end+1]
+	if reply, ok := modeReportReply(string(seq)); ok {
+		return len(seq), nil, reply, false
+	}
 	switch string(seq) {
 	case "\x1b[>c":
 		return len(seq), nil, []byte(defaultDA2Response), false
+	case "\x1b[c", "\x1b[0c":
+		return len(seq), nil, []byte(defaultDA1Response), false
+	case "\x1b[18t", "\x1b[14t":
+		// Size queries are answered by the screen model: it knows its own
+		// geometry, so a resize needs no second source. The filter only keeps the
+		// question away from clients, which would otherwise answer as well.
+		return len(seq), nil, nil, false
 	case "\x1b[6n":
 		// The cursor position is answered by the rendered-screen model, always
 		// and only there: one truth, whether or not a client is attached. The
@@ -131,4 +147,22 @@ func filterOSCQuery(data []byte) (int, []byte, []byte, bool) {
 	default:
 		return len(seq), seq, nil, false
 	}
+}
+
+// modeReportReply answers DECRQM (CSI ?<n>$p) with "mode not recognised". A TUI
+// that asks and gets nothing may wait; "not recognised" lets it fall back.
+func modeReportReply(seq string) ([]byte, bool) {
+	if !strings.HasPrefix(seq, "\x1b[?") || !strings.HasSuffix(seq, "$p") {
+		return nil, false
+	}
+	digits := seq[len("\x1b[?") : len(seq)-len("$p")]
+	if digits == "" {
+		return nil, false
+	}
+	for i := 0; i < len(digits); i++ {
+		if digits[i] < '0' || digits[i] > '9' {
+			return nil, false
+		}
+	}
+	return []byte("\x1b[?" + digits + ";0$y"), true
 }

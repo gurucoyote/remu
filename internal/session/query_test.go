@@ -94,3 +94,41 @@ func TestTerminalQueryResponderHidesCursorQuerySplitAcrossChunks(t *testing.T) {
 		t.Fatalf("second chunk forwarded=%q replies=%#v", string(forwarded), replies)
 	}
 }
+
+func TestTerminalQueryResponderAnswersDA1(t *testing.T) {
+	var r terminalQueryResponder
+	for _, query := range []string{"\x1b[c", "\x1b[0c"} {
+		forwarded, replies := r.Process([]byte(query))
+		if len(forwarded) != 0 {
+			t.Fatalf("%q forwarded = %q, want empty", query, string(forwarded))
+		}
+		if len(replies) != 1 || string(replies[0]) != defaultDA1Response {
+			t.Fatalf("%q replies = %#v, want %q", query, replies, defaultDA1Response)
+		}
+	}
+}
+
+// Size queries are swallowed here and answered by the screen model; the filter
+// must not add a second answer.
+func TestTerminalQueryResponderSwallowsWindowSizeQueries(t *testing.T) {
+	var r terminalQueryResponder
+	for _, query := range []string{"\x1b[18t", "\x1b[14t"} {
+		forwarded, replies := r.Process([]byte(query))
+		if len(forwarded) != 0 || len(replies) != 0 {
+			t.Fatalf("%q: forwarded=%q replies=%#v, want both empty", query, string(forwarded), replies)
+		}
+	}
+}
+
+func TestTerminalQueryResponderAnswersModeReport(t *testing.T) {
+	var r terminalQueryResponder
+	forwarded, replies := r.Process([]byte("\x1b[?2026$p"))
+	if len(forwarded) != 0 || len(replies) != 1 || string(replies[0]) != "\x1b[?2026;0$y" {
+		t.Fatalf("forwarded=%q replies=%#v", string(forwarded), replies)
+	}
+
+	forwarded, replies = r.Process([]byte("\x1b[?ab$p"))
+	if string(forwarded) != "\x1b[?ab$p" || len(replies) != 0 {
+		t.Fatalf("non-numeric mode must pass through: forwarded=%q replies=%#v", string(forwarded), replies)
+	}
+}

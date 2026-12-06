@@ -367,6 +367,26 @@ PS1='$(bin/remu prompt)'"$PS1"
 
 - `--no-prompt` on `new` or `start` turns injection off
 
+## Terminal queries
+
+TUIs ask the terminal questions at startup. remu answers them itself, so the
+answer never depends on which terminal is attached, and the questions never
+reach a client:
+
+| query | answer |
+| --- | --- |
+| `CSI c`, `CSI 0c` (DA1) | VT220 with ANSI colour, `CSI ?62;22c` |
+| `CSI >c` (DA2) | `CSI >0;115;0c` |
+| `CSI 6n` (cursor position) | from the screen model |
+| `CSI 18t` (size in chars) | from the screen model |
+| `CSI 14t` (size in pixels) | from the screen model, 10x20 pixel cells |
+| `CSI ?<n>$p` (DECRQM) | "not recognised", `CSI ?<n>;0$y` |
+| `OSC 10;?`, `OSC 11;?` | white on black |
+
+Deliberately not answered: palette queries (`OSC 4`), clipboard (`OSC 52`),
+`XTVERSION` (`CSI >0q`), DECRQSS and kitty graphics queries. A program that
+depends on those gets silence, not a made-up answer.
+
 ## Current limitations
 
 - this is a prototype; the protocol and the UX are still moving
@@ -381,6 +401,7 @@ PS1='$(bin/remu prompt)'"$PS1"
   the right screen mode and the colours and attributes as they were last drawn
   (sent as truecolour, so a 16-colour terminal approximates), and leaves the
   alternate screen again on detach
-- the next major boundary is terminal query/response behaviour for TUIs that
-  probe the terminal more deeply; `remu` models output more than it emulates a
-  full terminal
+- the common terminal queries are answered (see Terminal queries above); deeper
+  ones (palette, clipboard, XTVERSION, kitty graphics) get silence, so a TUI
+  that needs them degrades instead of being lied to; `remu` models output more
+  than it emulates a full terminal
