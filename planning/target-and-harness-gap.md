@@ -220,7 +220,7 @@ Dazu am 06.12.2026: Fernzugriff über einen expliziten Socket und ssh-StreamLoca
 
 ## Namenskandidaten (Bazaarat-Deck, 05.12.2026)
 
-Gelesen aus `/root/bzcs/src/routes/_cards.csv`.
+Gelesen aus dem CSV-Export des Bazaarat-Decks.
 
 - Karte 73, Luchs, Ohtek ReeMu, "Die Sinne des Luchs finden immer eine Maus",
   positiv "extatisch erfahren". Kurz, sprechbar, im Umfeld frei; Kollision nur

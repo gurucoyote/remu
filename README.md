@@ -410,7 +410,7 @@ depends on those gets silence, not a made-up answer.
 
 ## Current limitations
 
-- this is a prototype; the protocol and the UX are still moving
+- version 0: the CLI and the JSON shapes are documented, but both may still move before 1.0
 - the sidecar screen model is not a full terminal emulator: it renders text,
   cursor, size and alternate-screen state, not every attribute
 - terminal queries are answered by remu, not by the attached terminal: DA2,

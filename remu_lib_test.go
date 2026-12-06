@@ -128,12 +128,16 @@ func TestChildEndsWithTheHarness(t *testing.T) {
 	select {}
 }
 
-// The intended child: the akmesh shell under the library daemon, with all the
-// sharing that comes with it.
-func TestLibraryStartsWithTheAkmeshShell(t *testing.T) {
-	const shell = "/root/akmesh/akmesh-shell"
+// The child a harness is expected to pick: a shell that brings its own
+// confinement. Set REMU_TEST_SHELL to such a binary (an akmesh-shell, for
+// example) to run this; without it the test says so and stops.
+func TestLibraryStartsWithAConfiningShell(t *testing.T) {
+	shell := os.Getenv("REMU_TEST_SHELL")
+	if shell == "" {
+		t.Skip("set REMU_TEST_SHELL to a shell binary to run this test")
+	}
 	if _, err := os.Stat(shell); err != nil {
-		t.Skip("akmesh-shell is not built here")
+		t.Skipf("REMU_TEST_SHELL %q is not there", shell)
 	}
 	dir, err := os.MkdirTemp("/tmp", "remu-akmesh-")
 	if err != nil {

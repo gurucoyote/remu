@@ -10,9 +10,10 @@ import (
 
 func NewRootCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:           "remu",
-		Short:         "Shared PTY/session prototype",
-		Long:          "remu is a Go prototype for shared PTY sessions with explicit handoff and durable replay.",
+		Use:   "remu",
+		Short: "Share one terminal between a person and an agent",
+		Long: "remu runs one real terminal session that a person and an agent share, " +
+			"with explicit handoff, a rendered screen to measure, and durable recording and replay.",
 		Args:          cobra.ArbitraryArgs,
 		Version:       versionDetail(),
 		RunE:          runAttachOrCreate,

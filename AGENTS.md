@@ -4,8 +4,8 @@ remu is a shared PTY session tool: one real terminal session that a human and
 an agent can use at the same time, plus a rendered-screen sidecar for reading
 and measuring.
 
-This repository is local-only. There is no remote, no push, no pull. Do not
-add one or run remote git operations unless the user asks for it.
+remu is published on GitHub. Work locally and do not run remote git
+operations (push, pull, fetch) unless the user asks for it.
 
 ## Layout
 
