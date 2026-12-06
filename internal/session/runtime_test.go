@@ -175,7 +175,13 @@ func TestReadTailReturnsWholeFileWhenShorterThanLimit(t *testing.T) {
 }
 
 func TestEnsureSocketAvailableRejectsLiveSession(t *testing.T) {
-	base := t.TempDir()
+	// t.TempDir on macOS lives under /var/folders, long enough to break the
+	// 104-byte socket path before the test reaches what it wants to check.
+	base, err := os.MkdirTemp(shortTempRoot(), "rsock-")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
 	socketPath := filepath.Join(base, "control.sock")
 	ln, err := net.Listen("unix", socketPath)
 	if err != nil {

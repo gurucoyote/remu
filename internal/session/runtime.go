@@ -162,7 +162,12 @@ func (rt *runtime) shutdown() {
 	// the reader stays in its syscall while the child still holds the slave
 	// side, and cleanup would wait forever.
 	if rt.cmd != nil && rt.cmd.Process != nil {
-		_ = syscall.Kill(-rt.cmd.Process.Pid, syscall.SIGKILL)
+		// pty.Start puts the child in its own session, so the group kill
+		// covers grandchildren. macOS does not always deliver it, and a child
+		// that survives keeps the PTY open, which would hang cleanup.
+		if err := syscall.Kill(-rt.cmd.Process.Pid, syscall.SIGKILL); err != nil {
+			_ = rt.cmd.Process.Kill()
+		}
 	}
 	if ptmx != nil {
 		_ = ptmx.Close()

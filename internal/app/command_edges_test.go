@@ -1,6 +1,7 @@
 package app
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -15,7 +16,7 @@ func TestVersionCommandAndFlag(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("%v: exit %d", args, code)
 		}
-		if !strings.HasPrefix(out, "remu ") || !strings.Contains(out, "linux/") {
+		if !strings.HasPrefix(out, "remu ") || !strings.Contains(out, runtime.GOOS+"/") {
 			t.Fatalf("%v printed %q, want remu plus platform", args, out)
 		}
 	}

@@ -3,6 +3,7 @@ package session
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -130,9 +131,13 @@ func TestIntegrationDaemonExitsWhenChildEndsDuringStartup(t *testing.T) {
 		t.Fatalf("ResolvePaths: %v", err)
 	}
 
+	trueCmd, err := exec.LookPath("true")
+	if err != nil {
+		t.Skipf("no true command: %v", err)
+	}
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- RunDaemon(Config{Name: name, Command: []string{"/bin/true"}, NoPrompt: true})
+		errCh <- RunDaemon(Config{Name: name, Command: []string{trueCmd}, NoPrompt: true})
 	}()
 
 	select {

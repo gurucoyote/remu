@@ -64,6 +64,12 @@ func DefaultBaseDir() (string, error) {
 	if base := os.Getenv("REMU_CACHE_HOME"); base != "" {
 		return filepath.Join(base, toolName, "sessions"), nil
 	}
+	// Go reads XDG_CACHE_HOME on Linux only; naming it explicitly keeps the
+	// same base on macOS, where a session would otherwise land in
+	// ~/Library/Caches with a path long enough to break the socket limit.
+	if base := os.Getenv("XDG_CACHE_HOME"); base != "" {
+		return filepath.Join(base, toolName, "sessions"), nil
+	}
 	base, err := os.UserCacheDir()
 	if err != nil {
 		return "", fmt.Errorf("resolve user cache dir (set REMU_CACHE_HOME to name one): %w", err)
