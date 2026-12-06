@@ -225,6 +225,7 @@ type SessionInfo struct {
 	EndedAt       *time.Time `json:"ended_at,omitempty"`
 	ExitCode      *int       `json:"exit_code,omitempty"`
 	BytesRecorded int64      `json:"bytes_recorded"`
+	LastOutputAt  time.Time  `json:"last_output_at,omitempty"`
 	RecordPath    string     `json:"record_path,omitempty"`
 	// LastInputFrom and LastInputAt mark the last write into the PTY.
 	LastInputFrom string     `json:"last_input_from,omitempty"`
@@ -250,6 +251,7 @@ type Status struct {
 	StartedAt          time.Time      `json:"started_at"`
 	EndedAt            *time.Time     `json:"ended_at,omitempty"`
 	BytesRecorded      int64          `json:"bytes_recorded"`
+	LastOutputAt       time.Time      `json:"last_output_at,omitempty"`
 	Command            []string       `json:"command,omitempty"`
 	ExitCode           *int           `json:"exit_code,omitempty"`
 	// Held marks a session whose child exited while the daemon stays alive.

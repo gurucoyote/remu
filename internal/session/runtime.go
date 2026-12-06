@@ -882,6 +882,7 @@ func (rt *runtime) capturePTY() {
 				_, _ = rt.ptmx.Write(reply)
 			}
 			rt.mu.Lock()
+			rt.state.LastOutputAt = time.Now()
 			clients := make([]*clientConn, 0, len(rt.clients))
 			for _, client := range rt.clients {
 				clients = append(clients, client)
@@ -1112,6 +1113,7 @@ func (rt *runtime) snapshotStatusLocked() protocol.Status {
 		StartedAt:          rt.state.StartedAt,
 		EndedAt:            rt.state.EndedAt,
 		BytesRecorded:      rt.state.BytesRecorded,
+		LastOutputAt:       rt.state.LastOutputAt,
 		Command:            rt.config.Command,
 		ExitCode:           rt.state.ExitCode,
 		Held:               rt.state.Held,

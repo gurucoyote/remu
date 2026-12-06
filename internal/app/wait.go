@@ -162,7 +162,7 @@ func waitForCondition(paths session.Paths, sessionName string, cond waitConditio
 		deadline = start.Add(timeout)
 	}
 
-	var lastOutput int64 = -1
+	var lastOutputAt time.Time
 	lastChange := start
 
 	var baseline string
@@ -192,8 +192,10 @@ func waitForCondition(paths session.Paths, sessionName string, cond waitConditio
 				return waitResult{Condition: "exit", ExitCode: &code, At: time.Now()}, nil
 			}
 		case "idle":
-			if lastOutput < 0 || state.BytesRecorded != lastOutput {
-				lastOutput = state.BytesRecorded
+			// Output, not recorded bytes: after the recording cap the byte count
+			// stops while the child keeps writing.
+			if state.LastOutputAt.After(lastOutputAt) {
+				lastOutputAt = state.LastOutputAt
 				lastChange = time.Now()
 			}
 			if time.Since(lastChange) >= cond.idle {

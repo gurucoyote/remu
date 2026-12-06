@@ -35,6 +35,9 @@ type SessionState struct {
 	StartedAt          time.Time
 	EndedAt            *time.Time
 	BytesRecorded      int64
+	// LastOutputAt is the time the PTY last delivered output. It is independent
+	// of the recording, which stops growing once the cap is reached.
+	LastOutputAt time.Time
 	// ExitCode is set once the child process has been reaped.
 	ExitCode *int
 	// Held is true when the child ended but the session stays alive on purpose.

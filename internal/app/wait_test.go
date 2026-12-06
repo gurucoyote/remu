@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -185,5 +186,47 @@ func TestWaitRejectsMultipleConditions(t *testing.T) {
 	}
 	if code := ExitCode(err); code != ExitCodeUsage {
 		t.Fatalf("exit code %d, want %d", code, ExitCodeUsage)
+	}
+}
+
+// A capped recording must not look like silence: the child keeps writing, so
+// wait --idle has to keep waiting until the output really stops.
+func TestWaitIdleCountsOutputNotRecordedBytes(t *testing.T) {
+	dir := shortCacheRoot()
+	t.Setenv("XDG_CACHE_HOME", dir)
+
+	name := "idleprobe"
+	paths, err := session.ResolvePaths(name)
+	if err != nil {
+		t.Fatalf("ResolvePaths: %v", err)
+	}
+	startedAt := time.Now()
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- session.RunDaemon(session.Config{
+			Name:     name,
+			Command:  []string{"/bin/sh", "-c", "while true; do echo ticktock; sleep 0.1; done"},
+			NoPrompt: true,
+			// Small on purpose: the recording stops early, the output does not.
+			RecordMaxBytes: 1024,
+		})
+	}()
+	if err := session.WaitForControlSocket(paths.SocketPath, startedAt, 3*time.Second); err != nil {
+		t.Fatalf("WaitForControlSocket: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = session.SendInput(paths, name, []byte{0x03}, true)
+		select {
+		case <-errCh:
+		case <-time.After(3 * time.Second):
+		}
+	})
+
+	_, errText, code := runRootWithError(t, "wait", name, "--idle", "1s", "--timeout", "2500ms")
+	if code != ExitCodeTimeout {
+		t.Fatalf("wait --idle while output continues: code %d, want %d; error %q", code, ExitCodeTimeout, errText)
+	}
+	if !strings.Contains(errText, "idle") {
+		t.Fatalf("error %q does not mention idle", errText)
 	}
 }
