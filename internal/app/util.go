@@ -33,7 +33,7 @@ func resolveSessionArg(args []string) (string, error) {
 	if current := os.Getenv("REMU_SESSION"); current != "" {
 		return current, nil
 	}
-	return "", fmt.Errorf("session name is required unless REMU_SESSION is set")
+	return "", usageError("session name is required unless REMU_SESSION is set")
 }
 
 func resolveControlTarget(state protocol.Status, explicit string) (string, error) {

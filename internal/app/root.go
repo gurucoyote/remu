@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -84,7 +83,7 @@ func runAttachOrCreate(cmd *cobra.Command, args []string) error {
 
 func requireSessionArg(_ *cobra.Command, args []string) error {
 	if len(args) < 1 {
-		return fmt.Errorf("session name is required")
+		return usageError("session name is required")
 	}
 	return nil
 }

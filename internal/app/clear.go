@@ -24,7 +24,9 @@ func newClearCmd() *cobra.Command {
 			}
 			running, err := session.SessionRunning(paths, sessionName)
 			if err != nil {
-				return err
+				// Without metadata there is no session to clear; that is exit 3,
+				// not a raw file error with exit 1.
+				return fmt.Errorf("%w: %v", session.ErrSessionNotRunning, err)
 			}
 			if running {
 				return fmt.Errorf("session %q is running; stop it before clearing history", sessionName)

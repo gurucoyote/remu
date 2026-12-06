@@ -85,3 +85,23 @@ func TestSessionNamesCannotLeaveTheCacheTree(t *testing.T) {
 		}
 	}
 }
+
+// The README table is a promise: a missing name is a usage error, an unknown
+// session is a missing session, in every command that takes one.
+func TestExitCodesMatchTheTable(t *testing.T) {
+	deadSessionCache(t)
+
+	for _, command := range []string{"start", "new", "status", "screen", "attach", "replay", "clear"} {
+		_, errText, code := runRootWithError(t, command)
+		if code != ExitCodeUsage {
+			t.Fatalf("%s without a name: exit %d, want %d; error %q", command, code, ExitCodeUsage, errText)
+		}
+	}
+
+	for _, command := range []string{"status", "screen", "attach", "replay", "clear", "rm"} {
+		_, errText, code := runRootWithError(t, command, "nichtvorhanden")
+		if code != ExitCodeSessionMissing {
+			t.Fatalf("%s on an unknown session: exit %d, want %d; error %q", command, code, ExitCodeSessionMissing, errText)
+		}
+	}
+}

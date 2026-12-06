@@ -38,7 +38,7 @@ func newAttachCmd() *cobra.Command {
 
 			meta, err := session.ReadMetadata(paths.MetaPath)
 			if err != nil {
-				return fmt.Errorf("session %q is not running and no prior session data exists", sessionName)
+				return fmt.Errorf("%w: session %q is not running and no prior session data exists", session.ErrSessionNotRunning, sessionName)
 			}
 
 			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "remu: replaying previous session %q\n", sessionName); err != nil {

@@ -145,6 +145,9 @@ func isStaleStoppedSession(paths Paths, meta Metadata) bool {
 func ClearSessionRecord(paths Paths) error {
 	meta, err := ReadMetadata(paths.MetaPath)
 	if err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("%w: no session at %s; clear works only on a session that exists", ErrSessionNotRunning, paths.SessionDir)
+		}
 		return err
 	}
 	if err := os.Remove(paths.RecordPath); err != nil && !os.IsNotExist(err) {
