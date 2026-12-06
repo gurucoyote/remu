@@ -29,6 +29,7 @@ func buildSessionInfo(name string, meta session.Metadata, live *protocol.Status)
 	}
 	if live != nil {
 		info.Running = live.Running
+		info.Held = live.Held
 		info.PID = live.PID
 		info.Rows = live.Rows
 		info.Cols = live.Cols
@@ -37,6 +38,12 @@ func buildSessionInfo(name string, meta session.Metadata, live *protocol.Status)
 		info.EndedAt = live.EndedAt
 		info.BytesRecorded = live.BytesRecorded
 		info.ExitCode = live.ExitCode
+		if len(live.Command) > 0 {
+			info.Command = live.Command
+		}
+		if live.RecordPath != "" {
+			info.RecordPath = live.RecordPath
+		}
 		for _, client := range live.Clients {
 			info.Clients = append(info.Clients, client.ID)
 		}

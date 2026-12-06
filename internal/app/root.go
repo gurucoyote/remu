@@ -2,8 +2,11 @@ package app
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
+
+	"github.com/gurucoyote/remu/internal/session"
 )
 
 func NewRootCmd() *cobra.Command {
@@ -20,6 +23,21 @@ func NewRootCmd() *cobra.Command {
 	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
 		return &ExitError{Code: ExitCodeUsage, Err: err}
 	})
+
+	// One address for every command: a forwarded socket is the whole session as
+	// far as a client is concerned. The flag wins over the environment.
+	cmd.PersistentFlags().String("socket", "", "control socket path (default: cache dir; also REMU_SOCKET)")
+	cmd.PersistentPreRunE = func(c *cobra.Command, _ []string) error {
+		socketPath, err := c.Flags().GetString("socket")
+		if err != nil {
+			return err
+		}
+		if socketPath == "" {
+			socketPath = os.Getenv("REMU_SOCKET")
+		}
+		session.SetSocketOverride(socketPath)
+		return nil
+	}
 
 	cmd.AddCommand(
 		newNewCmd(),

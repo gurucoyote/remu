@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 	"syscall"
 	"time"
 
@@ -27,14 +26,19 @@ func newKillCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var failures []string
+			// Keep the errors themselves: joining plain strings would lose the
+			// sentinel that maps to the exit code.
+			var failures []error
 			for _, sessionName := range targets {
 				if err := killOneSession(cmd, sessionName); err != nil {
-					failures = append(failures, err.Error())
+					failures = append(failures, err)
 				}
 			}
-			if len(failures) > 0 {
-				return fmt.Errorf("%s", strings.Join(failures, "; "))
+			if len(failures) == 1 {
+				return failures[0]
+			}
+			if len(failures) > 1 {
+				return errors.Join(failures...)
 			}
 			return nil
 		},
@@ -48,7 +52,9 @@ func killOneSession(cmd *cobra.Command, sessionName string) error {
 	}
 	running, err := session.SessionRunning(paths, sessionName)
 	if err != nil {
-		return err
+		// kill needs a pid, and the pid lives only on the host that started the
+		// session; a forwarded socket carries no metadata with it.
+		return fmt.Errorf("%w: %s has no metadata at %s; kill must run where the daemon runs", session.ErrSessionNotRunning, sessionName, paths.MetaPath)
 	}
 	if !running {
 		_, err := fmt.Fprintf(cmd.OutOrStdout(), "session %q already stopped\n", sessionName)
@@ -56,7 +62,9 @@ func killOneSession(cmd *cobra.Command, sessionName string) error {
 	}
 	meta, err := session.ReadMetadata(paths.MetaPath)
 	if err != nil {
-		return err
+		// kill needs a pid, and the pid lives only on the host that started the
+		// session; a forwarded socket carries no metadata with it.
+		return fmt.Errorf("%w: %s has no metadata at %s; kill must run where the daemon runs", session.ErrSessionNotRunning, sessionName, paths.MetaPath)
 	}
 	// Normally the child carries the session: stopping it ends the daemon. In a
 	// held session the child is already gone, so the daemon itself is the

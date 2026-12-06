@@ -33,9 +33,11 @@ func newStatusCmd() *cobra.Command {
 			if state, err := session.QueryStatus(paths, sessionName); err == nil {
 				live = &state
 			}
-			meta, err := session.ReadMetadata(paths.MetaPath)
-			if err != nil {
-				return fmt.Errorf("%w: %s", session.ErrSessionNotRunning, sessionName)
+			meta, metaErr := session.ReadMetadata(paths.MetaPath)
+			if metaErr != nil && live == nil {
+				// Name the address: a forwarded socket that points nowhere looks
+				// like a missing session otherwise.
+				return fmt.Errorf("%w: %s (no metadata at %s, socket %s)", session.ErrSessionNotRunning, sessionName, paths.MetaPath, paths.SocketPath)
 			}
 			info := buildSessionInfo(sessionName, meta, live)
 

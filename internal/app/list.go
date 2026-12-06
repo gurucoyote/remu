@@ -3,12 +3,22 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
 	"github.com/gurucoyote/remu/internal/protocol"
 	"github.com/gurucoyote/remu/internal/session"
 )
+
+// sessionInfoName prefers the name the daemon reports: with --socket the folder
+// name is just the directory the socket was forwarded into.
+func sessionInfoName(fallback string, meta session.Metadata) string {
+	if meta.Name != "" {
+		return meta.Name
+	}
+	return fallback
+}
 
 func newListCmd() *cobra.Command {
 	var asJSON bool
@@ -23,9 +33,16 @@ func newListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			names, err := session.ListSessionNames(baseDir)
-			if err != nil {
-				return err
+			var names []string
+			if override := session.SocketOverride(); override != "" {
+				// A forwarded socket is one session, not a directory of them.
+				baseDir = filepath.Dir(override)
+				names = []string{filepath.Base(baseDir)}
+			} else {
+				names, err = session.ListSessionNames(baseDir)
+				if err != nil {
+					return err
+				}
 			}
 
 			infos := make([]protocol.SessionInfo, 0, len(names))
@@ -36,9 +53,14 @@ func newListCmd() *cobra.Command {
 				}
 				meta, err := session.ReadMetadata(paths.MetaPath)
 				if err != nil {
+					// Without metadata the daemon is the only witness: that is
+					// the forwarded-socket case.
+					if live, qerr := session.QueryStatus(paths, name); qerr == nil {
+						infos = append(infos, buildSessionInfo(live.Name, session.Metadata{}, &live))
+					}
 					continue
 				}
-				infos = append(infos, buildSessionInfo(name, meta, nil))
+				infos = append(infos, buildSessionInfo(sessionInfoName(name, meta), meta, nil))
 			}
 
 			if asJSON {

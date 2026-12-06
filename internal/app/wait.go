@@ -271,7 +271,7 @@ func probeStatus(paths session.Paths, sessionName string) (protocol.Status, erro
 	}
 	meta, metaErr := session.ReadMetadata(paths.MetaPath)
 	if metaErr != nil {
-		return protocol.Status{}, fmt.Errorf("%w: %s", session.ErrSessionNotRunning, sessionName)
+		return protocol.Status{}, fmt.Errorf("%w: %s (no metadata at %s, socket %s)", session.ErrSessionNotRunning, sessionName, paths.MetaPath, paths.SocketPath)
 	}
 	return protocol.Status{
 		Name:          meta.Name,

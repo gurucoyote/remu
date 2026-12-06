@@ -32,6 +32,9 @@ type Config struct {
 	// Hold keeps the daemon alive after the child exits, so the last screen
 	// stays readable and the session can still be attached and inspected.
 	Hold bool
+	// SocketPath puts the session at an explicit address instead of the cache
+	// tree; the other session files sit next to the socket.
+	SocketPath string
 }
 
 type clientConn struct {
@@ -67,7 +70,7 @@ const recordQueueSize = 64
 const defaultTerm = "xterm-256color"
 
 func RunDaemon(cfg Config) error {
-	paths, err := ResolvePaths(cfg.Name)
+	paths, err := ResolvePathsWith(cfg.Name, cfg.SocketPath)
 	if err != nil {
 		return err
 	}
@@ -123,6 +126,13 @@ func (rt *runtime) shutdown() {
 		_ = ln.Close()
 	}
 	_ = os.Remove(rt.paths.SocketPath)
+	// The daemon is going away, so the child goes with it: a session nobody can
+	// reach is worse than an ended one. Closing the PTY alone is not enough -
+	// the reader stays in its syscall while the child still holds the slave
+	// side, and cleanup would wait forever.
+	if rt.cmd != nil && rt.cmd.Process != nil {
+		_ = syscall.Kill(-rt.cmd.Process.Pid, syscall.SIGKILL)
+	}
 	if ptmx != nil {
 		_ = ptmx.Close()
 	}
@@ -1184,6 +1194,9 @@ func SpawnDaemon(binary string, cfg Config) error {
 	}
 	if cfg.Hold {
 		args = append(args, "--hold")
+	}
+	if cfg.SocketPath != "" {
+		args = append(args, "--socket", cfg.SocketPath)
 	}
 	if cfg.Rows > 0 {
 		args = append(args, "--rows", fmt.Sprintf("%d", cfg.Rows))

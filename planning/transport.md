@@ -81,6 +81,14 @@ tmux auf einen remu-Share zugreift.
 - remu-2z1.2: Fernzugriff per ssh-StreamLocal prüfen und dokumentieren
 - remu-2z1.3: tmux-Kommandos auf remu abbilden
 
+## Stand
+
+remu-2z1.1 ist umgesetzt: `--socket` und `REMU_SOCKET` setzen die Adresse, die
+übrigen Dateien werden neben dem Socket gesucht, und status, screen, send, wait
+und attach antworten aus dem Daemon, auch ohne Metadaten. Am Binary geprüft mit
+einem Symlink als Stellvertreter für die Weiterleitung; Details in der
+Close-Begründung des Tickets.
+
 ## Offene Fragen
 
 - Name des Alias-Werkzeugs (eigener Befehl, Wrapper-Skript, oder ein

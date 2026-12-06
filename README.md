@@ -145,6 +145,26 @@ the frozen screen, `attach` stays read-only with a message, and `send` refuses
 with the same explanation. `kill` stops a held session by signalling the
 daemon, after that it is a normal stopped session and `rm` can remove it.
 
+## Socket address and forwarding
+
+Every command accepts `--socket <path>`, and `REMU_SOCKET` sets the same thing
+for a whole shell. The session's other files are looked up next to the socket,
+so a forwarded socket carries the session with it.
+
+- `status`, `screen`, `screen --json`, `screen --attrs`, `send`, `wait` and
+  `attach` answer from the daemon; they need no local metadata.
+- `list` with `--socket` shows the one session behind that socket.
+- `kill` and `rm` need the session folder on the host that runs the daemon and
+  say so instead of pretending the session is missing.
+- Own flags still go before the session name: `remu status --socket P demo`.
+
+A forwarding is one line once the paths are known:
+
+```sh
+ssh -L /home/me/remu.sock:/home/me/.cache/remu/sessions/demo/control.sock host
+bin/remu status --socket /home/me/remu.sock demo
+```
+
 ## Attached controls
 
 - `Ctrl-G c` force-take control

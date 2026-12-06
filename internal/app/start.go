@@ -37,12 +37,13 @@ func newStartCmd() *cobra.Command {
 			}
 			startedAt := time.Now()
 			if err := session.SpawnDaemon(binary, session.Config{
-				Name:     args[0],
-				Command:  childCommand(args[1:]),
-				NoPrompt: noPrompt,
-				Rows:     rows,
-				Cols:     cols,
-				Hold:     hold,
+				Name:       args[0],
+				Command:    childCommand(args[1:]),
+				NoPrompt:   noPrompt,
+				Rows:       rows,
+				Cols:       cols,
+				Hold:       hold,
+				SocketPath: session.SocketOverride(),
 			}); err != nil {
 				return err
 			}

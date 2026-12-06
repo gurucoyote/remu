@@ -83,7 +83,7 @@ func loadScreenSnapshot(paths session.Paths, sessionName string) (protocol.Scree
 
 	meta, err := session.ReadMetadata(paths.MetaPath)
 	if err != nil {
-		return protocol.ScreenSnapshot{}, fmt.Errorf("%w: %s", session.ErrSessionNotRunning, sessionName)
+		return protocol.ScreenSnapshot{}, fmt.Errorf("%w: %s (no metadata at %s, socket %s)", session.ErrSessionNotRunning, sessionName, paths.MetaPath, paths.SocketPath)
 	}
 	snapshot, err := termstate.SnapshotFromEvents(paths.RecordPath, paths.EventsPath, meta.Rows, meta.Cols)
 	if err != nil {
@@ -108,7 +108,7 @@ func loadStyledScreen(paths session.Paths, sessionName string) (protocol.StyledS
 
 	meta, err := session.ReadMetadata(paths.MetaPath)
 	if err != nil {
-		return protocol.StyledScreen{}, fmt.Errorf("%w: %s", session.ErrSessionNotRunning, sessionName)
+		return protocol.StyledScreen{}, fmt.Errorf("%w: %s (no metadata at %s, socket %s)", session.ErrSessionNotRunning, sessionName, paths.MetaPath, paths.SocketPath)
 	}
 	styled, err := termstate.StyledFromEvents(paths.RecordPath, paths.EventsPath, meta.Rows, meta.Cols)
 	if err != nil {

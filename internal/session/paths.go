@@ -17,6 +17,25 @@ type Paths struct {
 	MetaPath   string
 }
 
+// socketOverride holds the address a command was pointed at with --socket or
+// REMU_SOCKET. It is process-wide because one remu process runs one command;
+// the zero value means "resolve from the cache dir". Tests leave it empty and
+// use ResolvePathsWith instead.
+var socketOverride string
+
+// SetSocketOverride points every later ResolvePaths at socketPath. An empty
+// string restores the cache-dir default.
+func SetSocketOverride(socketPath string) {
+	if socketPath == "" {
+		socketOverride = ""
+		return
+	}
+	socketOverride = filepath.Clean(socketPath)
+}
+
+// SocketOverride reports the address set by SetSocketOverride.
+func SocketOverride() string { return socketOverride }
+
 func DefaultBaseDir() (string, error) {
 	base, err := os.UserCacheDir()
 	if err != nil {
@@ -25,7 +44,29 @@ func DefaultBaseDir() (string, error) {
 	return filepath.Join(base, toolName, "sessions"), nil
 }
 
+// ResolvePaths resolves a session inside the cache tree, or at the address set
+// by SetSocketOverride.
 func ResolvePaths(sessionName string) (Paths, error) {
+	return ResolvePathsWith(sessionName, socketOverride)
+}
+
+// ResolvePathsWith resolves a session whose control socket lives at socketPath.
+// The other files sit next to the socket, so a forwarded socket needs nothing
+// else to be pointed at. An empty socketPath keeps the cache-dir layout.
+func ResolvePathsWith(sessionName, socketPath string) (Paths, error) {
+	if socketPath != "" {
+		socketPath = filepath.Clean(socketPath)
+		sessionDir := filepath.Dir(socketPath)
+		return Paths{
+			BaseDir:    filepath.Dir(sessionDir),
+			SessionDir: sessionDir,
+			SocketPath: socketPath,
+			RecordPath: filepath.Join(sessionDir, "stream.rec"),
+			EventsPath: filepath.Join(sessionDir, "events.jsonl"),
+			MetaPath:   filepath.Join(sessionDir, "session.json"),
+		}, nil
+	}
+
 	base, err := DefaultBaseDir()
 	if err != nil {
 		return Paths{}, err

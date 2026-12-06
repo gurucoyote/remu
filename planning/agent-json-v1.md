@@ -6,6 +6,11 @@ schema has its own document: `planning/screen-json-v1.md`.
 
 ## status --json
 
+`status` answers from the daemon when one is reachable and only falls back to
+`session.json` for a session whose daemon is gone. With `--socket` (or
+`REMU_SOCKET`) it talks to that address instead of the cache tree, so status
+works for a forwarded session that has no local files.
+
 One object:
 
 - `version` (number, `1`).

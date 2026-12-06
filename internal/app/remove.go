@@ -44,7 +44,7 @@ func removeOneSession(cmd *cobra.Command, sessionName string) error {
 	}
 	running, err := session.SessionRunning(paths, sessionName)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %s has no session folder at %s; rm must run where the session lives", session.ErrSessionNotRunning, sessionName, paths.SessionDir)
 	}
 	if running {
 		return fmt.Errorf("session %q is running; stop it before removing", sessionName)

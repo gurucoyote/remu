@@ -19,12 +19,13 @@ func newDaemonCmd() *cobra.Command {
 		Args:   requireSessionArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return session.RunDaemon(session.Config{
-				Name:     args[0],
-				Command:  args[1:],
-				NoPrompt: noPrompt,
-				Rows:     rows,
-				Cols:     cols,
-				Hold:     hold,
+				Name:       args[0],
+				Command:    args[1:],
+				NoPrompt:   noPrompt,
+				Rows:       rows,
+				Cols:       cols,
+				Hold:       hold,
+				SocketPath: session.SocketOverride(),
 			})
 		},
 	}
