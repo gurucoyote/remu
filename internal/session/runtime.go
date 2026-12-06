@@ -432,6 +432,17 @@ func (rt *runtime) handleConn(conn net.Conn) {
 			return
 		}
 		_ = rt.handleDetachConn(conn, req)
+	case protocol.MessageStopReq:
+		var req protocol.StopRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			_ = sessionError(conn, "invalid stop request")
+			return
+		}
+		// Answer before going down: the caller must see that the request landed,
+		// not a broken pipe racing the shutdown.
+		_ = json.NewEncoder(conn).Encode(protocol.StopResponse{Type: protocol.MessageStopResp, OK: true})
+		_ = conn.Close()
+		go rt.shutdown()
 	case protocol.MessageScreenReq:
 		var req protocol.ScreenRequest
 		if err := json.Unmarshal(raw, &req); err != nil {

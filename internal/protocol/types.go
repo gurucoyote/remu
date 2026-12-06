@@ -27,6 +27,8 @@ const (
 	MessageScreenResp MessageType = "screen_resp"
 	MessageStyledReq  MessageType = "styled_req"
 	MessageStyledResp MessageType = "styled_resp"
+	MessageStopReq    MessageType = "stop_req"
+	MessageStopResp   MessageType = "stop_resp"
 	MessageSend       MessageType = "send"
 	MessageSendResp   MessageType = "send_resp"
 	MessageError      MessageType = "error"
@@ -106,6 +108,20 @@ type InputMessage struct {
 type OutputMessage struct {
 	Type    MessageType `json:"type"`
 	Payload []byte      `json:"payload"`
+}
+
+// StopRequest asks the daemon to end the session: it kills the child group and
+// shuts itself down. A signal cannot do that for a daemon that runs inside the
+// caller's process, because its pid is the caller's pid.
+type StopRequest struct {
+	Type    MessageType `json:"type"`
+	Session string      `json:"session"`
+}
+
+type StopResponse struct {
+	Type    MessageType `json:"type"`
+	OK      bool        `json:"ok"`
+	Message string      `json:"message,omitempty"`
 }
 
 type ScreenRequest struct {

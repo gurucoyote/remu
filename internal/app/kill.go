@@ -66,6 +66,15 @@ func killOneSession(cmd *cobra.Command, sessionName string) error {
 		// session; a forwarded socket carries no metadata with it.
 		return fmt.Errorf("%w: %s has no metadata at %s; kill must run where the daemon runs", session.ErrSessionNotRunning, sessionName, paths.MetaPath)
 	}
+	// Ask the daemon first. It owns the child group and, in library mode, runs
+	// inside the caller's process, where no signal may be sent.
+	if meta.DaemonPID != os.Getpid() {
+		if err := session.StopSession(paths, sessionName, 3*time.Second); err == nil {
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "session %q stopped\n", sessionName)
+			return err
+		}
+	}
+
 	// Stop the child and everything it started first: a grandchild that keeps
 	// the PTY open would otherwise leave the daemon waiting.
 	if meta.PID > 0 {
