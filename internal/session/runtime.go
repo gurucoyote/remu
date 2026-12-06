@@ -77,6 +77,9 @@ type runtime struct {
 	recordDone   chan struct{}
 	term         *termstate.Model
 	queries      terminalQueryResponder
+	// logFile is the daemon's own log writer, rotated by size. Nil means the
+	// session dir is not writable and the daemon logs to stderr instead.
+	logFile *daemonLog
 }
 
 const attachBacklogBytes int64 = 16 * 1024
@@ -108,6 +111,12 @@ func RunDaemon(cfg Config) error {
 
 	if err := rt.ensureSocketAvailable(); err != nil {
 		return err
+	}
+	// The daemon logs through its own writer, not through the descriptor the
+	// parent opened, so it can rotate a long-lived log while running. A failure
+	// here is not fatal: the session keeps running and the lines go to stderr.
+	if logFile, err := openDaemonLog(filepath.Join(paths.SessionDir, "daemon.log"), daemonLogMaxBytes); err == nil {
+		rt.logFile = logFile
 	}
 	if err := rt.startCommand(); err != nil {
 		return err
@@ -943,7 +952,7 @@ func (rt *runtime) writeRecordLoop() {
 	for chunk := range rt.recordCh {
 		written, err := rt.record.Write(chunk)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "remu: write recording: %v\n", err)
+			fmt.Fprintf(rt.daemonLogWriter(), "remu: write recording: %v\n", err)
 		}
 		rt.mu.Lock()
 		rt.state.BytesRecorded += int64(written)
@@ -1005,7 +1014,7 @@ func (rt *runtime) cutRecording(recorded int64) {
 	limit := rt.recordLimit
 	rt.mu.Unlock()
 
-	fmt.Fprintf(os.Stderr, "remu: recording stopped at %d bytes (limit %d); the session keeps running\n", recorded, limit)
+	fmt.Fprintf(rt.daemonLogWriter(), "remu: recording stopped at %d bytes (limit %d); the session keeps running\n", recorded, limit)
 	rt.writeEvent(stream.RecordEvent{
 		Type:      stream.EventRecordCap,
 		Timestamp: time.Now(),
@@ -1219,6 +1228,9 @@ func (rt *runtime) cleanup() {
 	}
 	if rt.events != nil {
 		_ = rt.events.Close()
+	}
+	if rt.logFile != nil {
+		_ = rt.logFile.Close()
 	}
 }
 

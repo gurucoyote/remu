@@ -1663,6 +1663,16 @@ func TestIntegrationRecordingStopsAtTheLimit(t *testing.T) {
 	if meta.BytesRecorded != limit {
 		t.Fatalf("BytesRecorded %d after stop, want %d", meta.BytesRecorded, limit)
 	}
+
+	// The cap message goes through the daemon's own log writer, so it has to
+	// land in daemon.log rather than on whatever stderr the daemon inherited.
+	logData, err := os.ReadFile(filepath.Join(paths.SessionDir, "daemon.log"))
+	if err != nil {
+		t.Fatalf("read daemon log: %v", err)
+	}
+	if !strings.Contains(string(logData), "recording stopped at 4096 bytes") {
+		t.Fatalf("daemon.log lacks the cap message: %q", logData)
+	}
 }
 
 // tailLines keeps a failure message readable.
