@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -1674,4 +1675,55 @@ func TestIntegrationOutputEventsPointIntoTheRecording(t *testing.T) {
 	if !strings.Contains(snapshot.Text, "hallo welt") {
 		t.Fatalf("rebuilt screen %q lacks the output", snapshot.Text)
 	}
+}
+
+// Attach, input and detach run on different goroutines; the client map and the
+// control state must only be touched under the lock, and a client that drops
+// during its handshake must not stay behind as a ghost.
+func TestIntegrationAttachInputAndDropDoNotRace(t *testing.T) {
+	setTempCacheHome(t)
+	td := startTestDaemon(t, uniqueTestSessionName("race-int"), []string{"/bin/sh", "-c", "sleep 30"}, true)
+
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			conn, err := DialControl(td.paths.SocketPath)
+			if err != nil {
+				return
+			}
+			_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+			_ = SendJSON(conn, protocol.AttachRequest{
+				Type:        protocol.MessageAttachReq,
+				Session:     td.name,
+				ClientID:    fmt.Sprintf("client-%d", i),
+				WantControl: i%2 == 0,
+				Size:        protocol.Size{Rows: 24, Cols: 80},
+			})
+			_, _ = ReadJSON[protocol.AttachResponse](conn)
+			_ = SendJSON(conn, protocol.InputMessage{
+				Type:     protocol.MessageInput,
+				ClientID: fmt.Sprintf("client-%d", i),
+				Payload:  []byte("x"),
+			})
+			// Drop without a detach message, like a killed viewer.
+			_ = conn.Close()
+		}(i)
+	}
+	for i := 0; i < 20; i++ {
+		_, _ = SendInput(td.paths, td.name, []byte("y"), true)
+	}
+	wg.Wait()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		status, err := QueryStatus(td.paths, td.name)
+		if err == nil && len(status.Clients) == 0 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	status, _ := QueryStatus(td.paths, td.name)
+	t.Fatalf("clients left behind after their connections dropped: %+v", status.Clients)
 }

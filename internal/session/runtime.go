@@ -472,6 +472,15 @@ func (rt *runtime) handleAttachConn(conn net.Conn, dec *json.Decoder, req protoc
 		return sessionError(conn, "client_id is required")
 	}
 
+	// Any failure after the client entered the session state must remove it
+	// again: a ghost keeps the controller slot and blocks send without --force.
+	attached := false
+	defer func() {
+		if !attached {
+			rt.detachClient(req.ClientID)
+		}
+	}()
+
 	client := control.ClientState{
 		ID:         req.ClientID,
 		AttachedAt: time.Now(),
@@ -532,6 +541,7 @@ func (rt *runtime) handleAttachConn(conn net.Conn, dec *json.Decoder, req protoc
 	rt.mu.Lock()
 	rt.clients[req.ClientID] = cc
 	rt.mu.Unlock()
+	attached = true
 
 	for {
 		var raw json.RawMessage
@@ -1098,7 +1108,12 @@ func timePtr(t time.Time) *time.Time {
 }
 
 func (rt *runtime) sendError(clientID, msg string) error {
+	// The map is written by attach, detach and resize; reading it without the
+	// lock races with them and crashes the runtime with "concurrent map read
+	// and map write".
+	rt.mu.Lock()
 	client, ok := rt.clients[clientID]
+	rt.mu.Unlock()
 	if !ok {
 		return nil
 	}
