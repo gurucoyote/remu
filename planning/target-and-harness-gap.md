@@ -114,6 +114,13 @@ als Wahrheit plus Schirm als Nebenkanal plus Messbefehle für den Agenten.
 - **Text plus Cursor ist die Vorgabe, Attribute sind optional**
   (`screen --attrs`), weil ein Screenreader- oder Textabgleich ohne Farben
   auskommt und Farben nur bei Bedarf gebraucht werden.
+- **Terminalabfragen beantwortet remu, nicht das angeschlossene Terminal.**
+  DA2, OSC 10/11 und die Cursorposition (CSI 6n) kommen zentral aus dem
+  Schirmmodell, die Abfrage selbst erreicht keinen Client. Grund: sonst hängt
+  die Antwort davon ab, ob und wer angeschlossen ist, mehrere Clients
+  antworten mehrfach, und ein Terminal, das nicht antwortet, lässt das Kind
+  warten. Preis, offen benannt: das echte Terminal des Menschen wird nicht
+  gefragt; weichen Modell und Wirklichkeit ab, gilt das Modell.
 - **Kein TCP-Listener, kein TLS, keine eigene Anmeldung.** Der Fernweg ist ssh
   mit StreamLocal-Weiterleitung; die Sicherheit bleibt der Unix-Socket mit
   Dateirechten.

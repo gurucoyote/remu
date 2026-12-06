@@ -36,7 +36,6 @@ type engine interface {
 	Snapshot() Snapshot
 	Styled() StyledSnapshot
 	SetResponseWriter(w io.Writer)
-	SetAllowCursorQuery(fn func() bool)
 }
 
 type Model struct {
@@ -209,12 +208,6 @@ func (m *Model) SetResponseWriter(w io.Writer) {
 	m.engine.SetResponseWriter(w)
 }
 
-func (m *Model) SetAllowCursorQuery(fn func() bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.engine.SetAllowCursorQuery(fn)
-}
-
 func normalizeSize(rows, cols int) (int, int) {
 	if rows <= 0 {
 		rows = DefaultRows
@@ -230,14 +223,12 @@ type headlessEngine struct {
 }
 
 func newHeadlessEngine(rows, cols int) engine {
+	// Terminal queries have one owner: the session's query filter answers DA2 and
+	// OSC 10/11, and the screen model answers the cursor position. So the model
+	// must not answer DA2 or colours itself, but it must answer DSR: only the
+	// model knows where its cursor is, and the answer has to be the same whether
+	// or not a client is attached.
 	mw := &headlessterm.Middleware{
-		DeviceStatus: func(n int, next func(int)) {
-			// Keep cursor-position reporting policy outside the emulator.
-			if n == 6 {
-				return
-			}
-			next(n)
-		},
 		IdentifyTerminal: func(b byte, next func(byte)) {
 			// Keep DA/DA2 policy outside the emulator for now.
 		},
@@ -267,25 +258,6 @@ func (e *headlessEngine) SetResponseWriter(w io.Writer) {
 		w = headlessterm.NoopPTYWriter{}
 	}
 	e.term.SetPTYWriter(w)
-}
-
-func (e *headlessEngine) SetAllowCursorQuery(fn func() bool) {
-	mw := e.term.Middleware()
-	if mw == nil {
-		mw = &headlessterm.Middleware{}
-	}
-	mw.DeviceStatus = func(n int, next func(int)) {
-		if n == 6 {
-			if fn != nil && fn() {
-				next(n)
-			}
-			return
-		}
-		next(n)
-	}
-	mw.IdentifyTerminal = func(b byte, next func(byte)) {}
-	mw.SetDynamicColor = func(prefix string, index int, terminator string, next func(string, int, string)) {}
-	e.term.SetMiddleware(mw)
 }
 
 // StyledFromEvents rebuilds the current screen with attributes from the event

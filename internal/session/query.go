@@ -13,7 +13,7 @@ type terminalQueryResponder struct {
 	pending []byte
 }
 
-func (r *terminalQueryResponder) Process(chunk []byte, allowCursorQuery func() bool) ([]byte, [][]byte) {
+func (r *terminalQueryResponder) Process(chunk []byte) ([]byte, [][]byte) {
 	if len(chunk) == 0 && len(r.pending) == 0 {
 		return nil, nil
 	}
@@ -26,7 +26,7 @@ func (r *terminalQueryResponder) Process(chunk []byte, allowCursorQuery func() b
 	cursor := 0
 
 	for cursor < len(data) {
-		consumed, forward, reply, partial := filterTerminalQuery(data[cursor:], allowCursorQuery)
+		consumed, forward, reply, partial := filterTerminalQuery(data[cursor:])
 		switch {
 		case partial:
 			r.pending = append(r.pending[:0], data[cursor:]...)
@@ -53,7 +53,7 @@ func (r *terminalQueryResponder) Process(chunk []byte, allowCursorQuery func() b
 	return out.Bytes(), replies
 }
 
-func filterTerminalQuery(data []byte, allowCursorQuery func() bool) (consumed int, forward []byte, reply []byte, partial bool) {
+func filterTerminalQuery(data []byte) (consumed int, forward []byte, reply []byte, partial bool) {
 	if len(data) == 0 || data[0] != 0x1b {
 		return 0, nil, nil, false
 	}
@@ -63,7 +63,7 @@ func filterTerminalQuery(data []byte, allowCursorQuery func() bool) (consumed in
 
 	switch data[1] {
 	case '[':
-		return filterCSIQuery(data, allowCursorQuery)
+		return filterCSIQuery(data)
 	case ']':
 		return filterOSCQuery(data)
 	default:
@@ -71,7 +71,7 @@ func filterTerminalQuery(data []byte, allowCursorQuery func() bool) (consumed in
 	}
 }
 
-func filterCSIQuery(data []byte, allowCursorQuery func() bool) (int, []byte, []byte, bool) {
+func filterCSIQuery(data []byte) (int, []byte, []byte, bool) {
 	end := -1
 	for i := 2; i < len(data); i++ {
 		if data[i] >= 0x40 && data[i] <= 0x7e {
@@ -88,10 +88,10 @@ func filterCSIQuery(data []byte, allowCursorQuery func() bool) (int, []byte, []b
 	case "\x1b[>c":
 		return len(seq), nil, []byte(defaultDA2Response), false
 	case "\x1b[6n":
-		if allowCursorQuery != nil && allowCursorQuery() {
-			return len(seq), nil, nil, false
-		}
-		return len(seq), seq, nil, false
+		// The cursor position is answered by the rendered-screen model, always
+		// and only there: one truth, whether or not a client is attached. The
+		// query itself never reaches a client, so no terminal answers twice.
+		return len(seq), nil, nil, false
 	default:
 		return len(seq), seq, nil, false
 	}

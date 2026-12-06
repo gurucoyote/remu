@@ -372,8 +372,10 @@ PS1='$(bin/remu prompt)'"$PS1"
 - this is a prototype; the protocol and the UX are still moving
 - the sidecar screen model is not a full terminal emulator: it renders text,
   cursor, size and alternate-screen state, not every attribute
-- cursor-position queries (`CSI 6n`) are answered centrally only while no
-  terminal client is attached; with a live client they are passed through
+- terminal queries are answered by remu, not by the attached terminal: DA2,
+  OSC 10/11 and the cursor position (CSI 6n) come from the screen model, so the
+  answer is the same with and without a client, but it follows the model when
+  model and reality differ
 - full-screen TUIs work through the shared PTY and are covered by tests
   (`vim`, `vi`, `less`, live resize), but passive viewer rendering is still
   rough

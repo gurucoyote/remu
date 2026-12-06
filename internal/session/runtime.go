@@ -179,7 +179,6 @@ func (rt *runtime) startCommand() error {
 	rt.cmd = cmd
 	rt.ptmx = ptmx
 	rt.term.SetResponseWriter(ptmx)
-	rt.term.SetAllowCursorQuery(rt.allowCursorQueryReply)
 	rt.state.Running = true
 	rt.state.PID = cmd.Process.Pid
 	rt.state.RecordPath = rt.paths.RecordPath
@@ -822,7 +821,7 @@ func (rt *runtime) capturePTY() {
 		n, err := rt.ptmx.Read(buf)
 		if n > 0 {
 			chunk := append([]byte(nil), buf[:n]...)
-			filtered, replies := rt.queries.Process(chunk, rt.allowCursorQueryReply)
+			filtered, replies := rt.queries.Process(chunk)
 			rt.term.Feed(chunk)
 			rt.writeEvent(stream.RecordEvent{
 				Type:      stream.EventOutput,
@@ -855,12 +854,6 @@ func (rt *runtime) capturePTY() {
 			return
 		}
 	}
-}
-
-func (rt *runtime) allowCursorQueryReply() bool {
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	return len(rt.clients) == 0
 }
 
 func (rt *runtime) writeRecordLoop() {

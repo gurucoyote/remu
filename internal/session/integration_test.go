@@ -319,19 +319,45 @@ func TestIntegrationTerminalQueriesDoNotLeakToClients(t *testing.T) {
 	}
 
 	time.Sleep(300 * time.Millisecond)
-	for _, needle := range []string{"\x1b[>c", "\x1b]10;?\a", "\x1b]11;?\a"} {
+	for _, needle := range []string{"\x1b[>c", "\x1b]10;?\a", "\x1b]11;?\a", "\x1b[6n"} {
 		if c1.outputContains(needle) {
 			t.Fatalf("client output leaked terminal query %q", needle)
 		}
 	}
+}
 
-	if err := c1.sendInput("printf '\\033[6n'\n"); err != nil {
-		t.Fatalf("sendInput query burst: %v", err)
+// With a client attached the cursor query is still answered by the daemon's
+// screen model, and exactly once: the client's terminal never sees it.
+func TestIntegrationCursorPositionQueryIsAnsweredWithAttachedClient(t *testing.T) {
+	setTempCacheHome(t)
+
+	replyPath := filepath.Join(tempDir(t), "cursor-query-attached.reply")
+	command := []string{
+		"/bin/sh",
+		"-c",
+		"oldstty=$(stty -g); " +
+			"stty -icanon -echo min 1 time 0; " +
+			"printf '\\033[6n'; " +
+			"dd bs=1 count=6 of=" + shellQuote(replyPath) + " 2>/dev/null; " +
+			"stty \"$oldstty\"; " +
+			"sleep 5",
 	}
+	td := startTestDaemon(t, uniqueTestSessionName("query-cpr-attached"), command, true)
+	defer td.stop(t)
 
-	time.Sleep(300 * time.Millisecond)
-	if !c1.outputContains("\x1b[6n") {
-		t.Fatal("expected cursor-position query to remain visible until remu handles it safely")
+	c1 := attachTestClient(t, td.paths, td.name, "c1", true, true)
+	defer c1.close()
+
+	waitForFileContains(t, replyPath, "\x1b[")
+	reply, err := os.ReadFile(replyPath)
+	if err != nil {
+		t.Fatalf("ReadFile reply: %v", err)
+	}
+	if got := string(reply); got != "\x1b[1;1R" {
+		t.Fatalf("cursor position reply = %q, want %q", got, "\x1b[1;1R")
+	}
+	if c1.outputContains("\x1b[6n") {
+		t.Fatalf("client saw the cursor query; it must be answered centrally")
 	}
 }
 
