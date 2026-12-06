@@ -1290,6 +1290,12 @@ func newClientConn(id string, conn net.Conn) *clientConn {
 	}
 }
 
+// clientSendTimeout is how long a chunk may wait for a client that is behind.
+// A full queue used to detach the client at once, which a slow reader (a
+// machine under load, a terminal that redraws slowly) hit during a burst of
+// output and lost the session for.
+const clientSendTimeout = 250 * time.Millisecond
+
 func (c *clientConn) trySend(msg any) bool {
 	select {
 	case <-c.done:
@@ -1302,6 +1308,15 @@ func (c *clientConn) trySend(msg any) bool {
 	case c.sendCh <- msg:
 		return true
 	default:
+	}
+	timer := time.NewTimer(clientSendTimeout)
+	defer timer.Stop()
+	select {
+	case <-c.done:
+		return false
+	case c.sendCh <- msg:
+		return true
+	case <-timer.C:
 		return false
 	}
 }
