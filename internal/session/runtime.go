@@ -1400,5 +1400,9 @@ func SpawnDaemon(binary string, cfg Config) error {
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 
-	return cmd.Start()
+	startErr := cmd.Start()
+	// The child holds its own copy; keeping the parent's open leaks one file
+	// descriptor per daemon started from this process.
+	_ = logFile.Close()
+	return startErr
 }
