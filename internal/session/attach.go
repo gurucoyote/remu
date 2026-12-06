@@ -213,7 +213,6 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 							continue
 						case 'd', 'D':
 							flushInput(normal)
-							normal = normal[:0]
 							handleDetach()
 							return
 						default:
@@ -226,7 +225,6 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 						prefixPending = true
 					case detachKey:
 						flushInput(normal)
-						normal = normal[:0]
 						handleDetach()
 						return
 					case acquireKey:

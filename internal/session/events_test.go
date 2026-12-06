@@ -127,7 +127,7 @@ func TestIntegrationEventsRecordResizeAndExit(t *testing.T) {
 }
 
 func lineOfLength(text string, length int) bool {
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if len([]rune(line)) == length {
 			return true
 		}

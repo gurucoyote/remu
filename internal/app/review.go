@@ -147,10 +147,7 @@ func snapshotWord(snapshot protocol.ScreenSnapshot) (string, error) {
 		return "", fmt.Errorf("cursor line is empty")
 	}
 
-	cursor := snapshot.CursorCol - 1
-	if cursor < 0 {
-		cursor = 0
-	}
+	cursor := max(snapshot.CursorCol-1, 0)
 	if cursor >= len(runes) {
 		cursor = len(runes) - 1
 	}

@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -205,10 +206,5 @@ func containsAll(haystack string, needles ...string) bool {
 }
 
 func containsEnv(env []string, needle string) bool {
-	for _, entry := range env {
-		if entry == needle {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(env, needle)
 }

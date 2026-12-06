@@ -88,12 +88,3 @@ func requireSessionArg(_ *cobra.Command, args []string) error {
 	}
 	return nil
 }
-
-func writeNotImplemented(cmd *cobra.Command, format string, args ...any) error {
-	_, err := fmt.Fprintf(cmd.OutOrStdout(), format, args...)
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintln(cmd.OutOrStdout(), "not implemented yet")
-	return err
-}

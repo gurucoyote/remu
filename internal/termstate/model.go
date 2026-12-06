@@ -537,7 +537,7 @@ func parseHexColor(value string) (r, g, b int, ok bool) {
 		return 0, 0, 0, false
 	}
 	var rgb [3]uint8
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		hi, okHi := hexDigit(value[1+i*2])
 		lo, okLo := hexDigit(value[2+i*2])
 		if !okHi || !okLo {
@@ -558,11 +558,4 @@ func hexDigit(c byte) (uint8, bool) {
 		return c - 'A' + 10, true
 	}
 	return 0, false
-}
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }
