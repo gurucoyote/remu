@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gurucoyote/remu/internal/protocol"
 	"github.com/gurucoyote/remu/internal/termstate"
 )
 
@@ -77,21 +76,22 @@ func runToExit(t *testing.T, name string, command []string) Paths {
 func TestClearSessionRecordRemovesEvents(t *testing.T) {
 	setTempCacheHome(t)
 	name := uniqueTestSessionName("clear-int")
-	td := startTestDaemon(t, name, []string{"/bin/sh", "-c", "printf 'spur\\n'; sleep 5"}, true)
-	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
-		return strings.Contains(snapshot.Text, "spur")
-	})
-	td.stop(t)
+	// runToExit waits until the daemon has fully returned, so no writer can
+	// overwrite the cleared metadata afterwards.
+	paths := runToExit(t, name, []string{"/bin/sh", "-c", "printf 'spur\n'"})
 
-	if err := ClearSessionRecord(td.paths); err != nil {
+	if _, err := os.Stat(paths.RecordPath); err != nil {
+		t.Fatalf("recording missing before clear: %v", err)
+	}
+	if err := ClearSessionRecord(paths); err != nil {
 		t.Fatalf("ClearSessionRecord: %v", err)
 	}
-	for _, path := range []string{td.paths.RecordPath, td.paths.EventsPath} {
+	for _, path := range []string{paths.RecordPath, paths.EventsPath} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("%s still exists after clear (err %v)", path, err)
 		}
 	}
-	meta, err := ReadMetadata(td.paths.MetaPath)
+	meta, err := ReadMetadata(paths.MetaPath)
 	if err != nil {
 		t.Fatalf("ReadMetadata: %v", err)
 	}

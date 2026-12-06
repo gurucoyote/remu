@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gurucoyote/remu/internal/protocol"
+	"github.com/gurucoyote/remu/internal/stream"
 	"github.com/gurucoyote/remu/internal/termstate"
 )
 
@@ -1306,21 +1307,34 @@ func (td *testDaemon) stop(t *testing.T) {
 	t.Helper()
 
 	meta, _ := ReadMetadata(td.paths.MetaPath)
-	signalIfRunning := func(sig syscall.Signal) {
+	signal := func(sig syscall.Signal) {
 		running, err := SessionRunning(td.paths, td.name)
-		if err != nil || !running || meta.PID == 0 {
+		if err != nil || !running {
 			return
 		}
-		proc, err := os.FindProcess(meta.PID)
-		if err != nil {
-			t.Fatalf("FindProcess: %v", err)
+		// The daemon owns the child group: its own shutdown kills the whole
+		// group. Signalling only the child leaves a sleeping grandchild holding
+		// the PTY, and the daemon waits for a reader that never ends.
+		if meta.DaemonPID > 0 && meta.DaemonPID != os.Getpid() {
+			if err := syscall.Kill(meta.DaemonPID, sig); err != nil && err != syscall.ESRCH {
+				t.Fatalf("Signal(%s) daemon %d: %v", sig.String(), meta.DaemonPID, err)
+			}
+			return
 		}
-		if err := proc.Signal(sig); err != nil && err != syscall.ESRCH {
-			t.Fatalf("Signal(%s): %v", sig.String(), err)
+		if meta.PID > 0 {
+			if err := syscall.Kill(-meta.PID, sig); err != nil && err != syscall.ESRCH {
+				proc, findErr := os.FindProcess(meta.PID)
+				if findErr != nil {
+					t.Fatalf("FindProcess: %v", findErr)
+				}
+				if err := proc.Signal(sig); err != nil && err != syscall.ESRCH {
+					t.Fatalf("Signal(%s): %v", sig.String(), err)
+				}
+			}
 		}
 	}
 
-	signalIfRunning(syscall.SIGTERM)
+	signal(syscall.SIGTERM)
 
 	select {
 	case err := <-td.errCh:
@@ -1331,7 +1345,7 @@ func (td *testDaemon) stop(t *testing.T) {
 	case <-time.After(2 * time.Second):
 	}
 
-	signalIfRunning(syscall.SIGKILL)
+	signal(syscall.SIGKILL)
 
 	select {
 	case err := <-td.errCh:
@@ -1584,7 +1598,7 @@ func TestIntegrationRecordingStopsAtTheLimit(t *testing.T) {
 	go func() {
 		errCh <- RunDaemon(Config{
 			Name:           name,
-			Command:        []string{"/bin/sh", "-c", "i=0; while [ $i -lt 3000 ]; do echo zeile-$i; i=$((i+1)); done; sleep 5"},
+			Command:        []string{"/bin/sh", "-c", "i=0; while [ $i -lt 3000 ]; do echo zeile-$i; i=$((i+1)); done; sleep 0.5"},
 			NoPrompt:       true,
 			RecordMaxBytes: limit,
 		})
@@ -1593,7 +1607,6 @@ func TestIntegrationRecordingStopsAtTheLimit(t *testing.T) {
 		t.Fatalf("WaitForControlSocket: %v", err)
 	}
 	td := &testDaemon{name: name, paths: paths, errCh: errCh}
-	defer td.stop(t)
 
 	// The last line proves that live output kept flowing after the cap.
 	waitForScreen(t, td.paths, td.name, func(snapshot protocol.ScreenSnapshot) bool {
@@ -1616,12 +1629,35 @@ func TestIntegrationRecordingStopsAtTheLimit(t *testing.T) {
 		t.Fatalf("events must carry exactly one record_cap marker, got:\n%s", tailLines(events, 3))
 	}
 
+	// session.json is refreshed at most every 500 ms; the running status answers
+	// from live state, so it is the right place for an exact size.
+	deadline := time.Now().Add(2 * time.Second)
+	var live int64
+	for {
+		status, statusErr := QueryStatus(paths, name)
+		if statusErr == nil {
+			live = status.BytesRecorded
+			if live == limit || time.Now().After(deadline) {
+				break
+			}
+		} else if time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if live != limit {
+		t.Fatalf("live BytesRecorded %d, want %d", live, limit)
+	}
+
+	// Let the child end on its own: the daemon then writes the final metadata
+	// and exits, which the throttled writer needs to reach the exact size.
+	waitForDaemonExit(t, errCh)
 	meta, err := ReadMetadata(paths.MetaPath)
 	if err != nil {
 		t.Fatalf("ReadMetadata: %v", err)
 	}
 	if meta.BytesRecorded != limit {
-		t.Fatalf("BytesRecorded %d, want %d", meta.BytesRecorded, limit)
+		t.Fatalf("BytesRecorded %d after stop, want %d", meta.BytesRecorded, limit)
 	}
 }
 
@@ -1726,4 +1762,58 @@ func TestIntegrationAttachInputAndDropDoNotRace(t *testing.T) {
 	}
 	status, _ := QueryStatus(td.paths, td.name)
 	t.Fatalf("clients left behind after their connections dropped: %+v", status.Clients)
+}
+
+// A viewer's size poll must not turn into a stream of resize events and SIGWINCH
+// signals for a size that never changed.
+func TestIntegrationIdenticalResizeIsNotRecordedTwice(t *testing.T) {
+	setTempCacheHome(t)
+	td := startTestDaemon(t, uniqueTestSessionName("resize-int"), []string{"/bin/sh", "-c", "sleep 30"}, true)
+
+	conn, err := DialControl(td.paths.SocketPath)
+	if err != nil {
+		t.Fatalf("DialControl: %v", err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	if err := SendJSON(conn, protocol.AttachRequest{
+		Type:        protocol.MessageAttachReq,
+		Session:     td.name,
+		ClientID:    "controller",
+		WantControl: true,
+		Size:        protocol.Size{Rows: 24, Cols: 80},
+	}); err != nil {
+		t.Fatalf("attach: %v", err)
+	}
+	if _, err := ReadJSON[protocol.AttachResponse](conn); err != nil {
+		t.Fatalf("attach response: %v", err)
+	}
+
+	resize := func(rows, cols int) {
+		if err := SendJSON(conn, protocol.ResizeMessage{
+			Type:     protocol.MessageResize,
+			ClientID: "controller",
+			Size:     protocol.Size{Rows: rows, Cols: cols},
+		}); err != nil {
+			t.Fatalf("resize: %v", err)
+		}
+	}
+	resize(30, 100)
+	resize(30, 100)
+	resize(30, 100)
+	time.Sleep(300 * time.Millisecond)
+
+	events, err := stream.ReadEvents(td.paths.EventsPath)
+	if err != nil {
+		t.Fatalf("ReadEvents: %v", err)
+	}
+	resizes := 0
+	for _, event := range events {
+		if event.Type == stream.EventResize && event.Rows == 30 && event.Cols == 100 {
+			resizes++
+		}
+	}
+	if resizes != 1 {
+		t.Fatalf("%d resize events for one size change, want 1", resizes)
+	}
 }

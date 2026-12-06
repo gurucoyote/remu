@@ -631,6 +631,10 @@ func (rt *runtime) handleResize(msg protocol.ResizeMessage) error {
 		rt.mu.Unlock()
 		return nil
 	}
+	if rt.state.Rows == msg.Size.Rows && rt.state.Cols == msg.Size.Cols {
+		rt.mu.Unlock()
+		return nil
+	}
 	rt.state.Rows = msg.Size.Rows
 	rt.state.Cols = msg.Size.Cols
 	rt.term.Resize(msg.Size.Rows, msg.Size.Cols)
@@ -900,8 +904,20 @@ func (rt *runtime) capturePTY() {
 	}
 }
 
+// metadataWriteInterval keeps session.json fresh without rewriting it for every
+// PTY chunk: a fast child produced thousands of temp-file renames per second.
+const metadataWriteInterval = 500 * time.Millisecond
+
 func (rt *runtime) writeRecordLoop() {
 	defer close(rt.recordDone)
+	lastMetadata := time.Time{}
+	writeMetadata := func() {
+		rt.mu.Lock()
+		meta := rt.metadataLocked()
+		rt.mu.Unlock()
+		_ = WriteMetadata(rt.paths.MetaPath, meta)
+		lastMetadata = time.Now()
+	}
 	for chunk := range rt.recordCh {
 		written, err := rt.record.Write(chunk)
 		if err != nil {
@@ -909,10 +925,14 @@ func (rt *runtime) writeRecordLoop() {
 		}
 		rt.mu.Lock()
 		rt.state.BytesRecorded += int64(written)
-		meta := rt.metadataLocked()
 		rt.mu.Unlock()
-		_ = WriteMetadata(rt.paths.MetaPath, meta)
+		if time.Since(lastMetadata) >= metadataWriteInterval {
+			writeMetadata()
+		}
 	}
+	// The final size must reach the disk even when the loop ran shorter than the
+	// interval.
+	writeMetadata()
 }
 
 // recordOutput appends the event and queues the bytes for the recording. The

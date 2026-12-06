@@ -62,11 +62,18 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 		defer writeMu.Unlock()
 		return SendJSON(conn, msg)
 	}
+	// The poll below runs every 500 ms; a resize message per tick kept the daemon
+	// busy with SIGWINCH, events and metadata for a size that never changed.
+	lastRows, lastCols := -1, -1
 	sendResize := func() {
 		size, err := terminalSize()
 		if err != nil {
 			return
 		}
+		if size.Rows == lastRows && size.Cols == lastCols {
+			return
+		}
+		lastRows, lastCols = size.Rows, size.Cols
 		_ = send(protocol.ResizeMessage{
 			Type:     protocol.MessageResize,
 			ClientID: opts.ClientID,
