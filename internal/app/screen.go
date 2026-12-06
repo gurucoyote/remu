@@ -76,6 +76,17 @@ func newScreenCmd() *cobra.Command {
 	return cmd
 }
 
+// requireRecording explains a stopped session without a stream, instead of
+// letting the missing file surface as a raw file error.
+func requireRecording(paths session.Paths, sessionName string) error {
+	if _, err := os.Stat(paths.RecordPath); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return fmt.Errorf("%w: session %q was not recorded, so a stopped session has no screen to rebuild; start it with --record to keep one", session.ErrSessionNotRunning, sessionName)
+}
+
 func loadScreenSnapshot(paths session.Paths, sessionName string) (protocol.ScreenSnapshot, error) {
 	if state, err := session.QueryStatus(paths, sessionName); err == nil && state.Running {
 		return session.QueryScreen(paths, sessionName)
@@ -84,6 +95,9 @@ func loadScreenSnapshot(paths session.Paths, sessionName string) (protocol.Scree
 	meta, err := session.ReadMetadata(paths.MetaPath)
 	if err != nil {
 		return protocol.ScreenSnapshot{}, fmt.Errorf("%w: %s (no metadata at %s, socket %s)", session.ErrSessionNotRunning, sessionName, paths.MetaPath, paths.SocketPath)
+	}
+	if err := requireRecording(paths, sessionName); err != nil {
+		return protocol.ScreenSnapshot{}, err
 	}
 	snapshot, err := termstate.SnapshotFromEvents(paths.RecordPath, paths.EventsPath, meta.Rows, meta.Cols)
 	if err != nil {
@@ -109,6 +123,9 @@ func loadStyledScreen(paths session.Paths, sessionName string) (protocol.StyledS
 	meta, err := session.ReadMetadata(paths.MetaPath)
 	if err != nil {
 		return protocol.StyledScreen{}, fmt.Errorf("%w: %s (no metadata at %s, socket %s)", session.ErrSessionNotRunning, sessionName, paths.MetaPath, paths.SocketPath)
+	}
+	if err := requireRecording(paths, sessionName); err != nil {
+		return protocol.StyledScreen{}, err
 	}
 	styled, err := termstate.StyledFromEvents(paths.RecordPath, paths.EventsPath, meta.Rows, meta.Cols)
 	if err != nil {

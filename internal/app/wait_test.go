@@ -209,6 +209,7 @@ func TestWaitIdleCountsOutputNotRecordedBytes(t *testing.T) {
 			NoPrompt: true,
 			// Small on purpose: the recording stops early, the output does not.
 			RecordMaxBytes: 1024,
+			Record:         true,
 		})
 	}()
 	if err := session.WaitForControlSocket(paths.SocketPath, startedAt, 3*time.Second); err != nil {

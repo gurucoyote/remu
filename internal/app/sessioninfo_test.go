@@ -13,16 +13,17 @@ import (
 func TestSessionInfoTextRunning(t *testing.T) {
 	meta := session.Metadata{
 		Name: "demo", Running: true, PID: 4242, Rows: 24, Cols: 80,
-		BytesRecorded: 1520, StartedAt: time.Now(),
+		BytesRecorded: 1520, StartedAt: time.Now(), Recording: true,
 	}
 	live := &protocol.Status{
 		Name: "demo", Running: true, PID: 4242, Rows: 24, Cols: 80,
 		ControllerClientID: "c1",
 		Clients:            []protocol.ClientStatus{{ID: "c1"}, {ID: "c2"}},
 		BytesRecorded:      1520,
+		Recording:          true,
 	}
 	got := sessionInfoText(buildSessionInfo("demo", meta, live))
-	want := "demo: running, pid 4242, 80x24, controller c1, 2 attached, 1.5 KB"
+	want := "demo: running, pid 4242, 80x24, controller c1, 2 attached, recording, 1.5 KB"
 	if got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
@@ -39,7 +40,7 @@ func TestSessionInfoTextStopped(t *testing.T) {
 		BytesRecorded: 999, ExitCode: &exit, EndedAt: &ended,
 	}
 	got := sessionInfoText(buildSessionInfo("alt", meta, nil))
-	want := "alt: stopped, pid 0, 40x10, exit code 7, ended 2026-12-05 22:00:00, 999 B"
+	want := "alt: stopped, pid 0, 40x10, exit code 7, ended 2026-12-05 22:00:00, not recording, 999 B kept"
 	if got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
@@ -49,10 +50,10 @@ func TestSessionInfoTextHeld(t *testing.T) {
 	exit := 0
 	meta := session.Metadata{
 		Name: "keep", Running: true, Held: true, PID: 99, Rows: 24, Cols: 80,
-		BytesRecorded: 2048, ExitCode: &exit,
+		BytesRecorded: 2048, ExitCode: &exit, Recording: true,
 	}
 	got := sessionInfoText(buildSessionInfo("keep", meta, nil))
-	want := "keep: held, pid 99, 80x24, child exited with 0, 2.0 KB"
+	want := "keep: held, pid 99, 80x24, child exited with 0, recording, 2.0 KB"
 	if got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}

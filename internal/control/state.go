@@ -32,9 +32,12 @@ type SessionState struct {
 	Rows               int
 	Cols               int
 	RecordPath         string
-	StartedAt          time.Time
-	EndedAt            *time.Time
-	BytesRecorded      int64
+	// Recording is the durable recording's live state; the PTY reader checks it
+	// before every chunk.
+	Recording     bool
+	StartedAt     time.Time
+	EndedAt       *time.Time
+	BytesRecorded int64
 	// LastOutputAt is the time the PTY last delivered output. It is independent
 	// of the recording, which stops growing once the cap is reached.
 	LastOutputAt time.Time

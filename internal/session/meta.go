@@ -10,11 +10,14 @@ import (
 )
 
 type Metadata struct {
-	Name          string     `json:"name"`
-	PID           int        `json:"pid"`
-	Running       bool       `json:"running"`
-	SocketPath    string     `json:"socket_path"`
-	RecordPath    string     `json:"record_path"`
+	Name       string `json:"name"`
+	PID        int    `json:"pid"`
+	Running    bool   `json:"running"`
+	SocketPath string `json:"socket_path"`
+	RecordPath string `json:"record_path"`
+	// Recording is the state the daemon reported last. A stopped session with
+	// recording false has no screen to rebuild.
+	Recording     bool       `json:"recording"`
 	Rows          int        `json:"rows"`
 	Cols          int        `json:"cols"`
 	StartedAt     time.Time  `json:"started_at"`

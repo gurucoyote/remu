@@ -26,6 +26,7 @@ func buildSessionInfo(name string, meta session.Metadata, live *protocol.Status)
 		ExitCode:      meta.ExitCode,
 		BytesRecorded: meta.BytesRecorded,
 		RecordPath:    meta.RecordPath,
+		Recording:     meta.Recording,
 		LastInputFrom: meta.LastInputFrom,
 		LastInputAt:   meta.LastInputAt,
 	}
@@ -45,6 +46,7 @@ func buildSessionInfo(name string, meta session.Metadata, live *protocol.Status)
 		info.StartedAt = live.StartedAt
 		info.EndedAt = live.EndedAt
 		info.BytesRecorded = live.BytesRecorded
+		info.Recording = live.Recording
 		info.ExitCode = live.ExitCode
 		if len(live.Command) > 0 {
 			info.Command = live.Command
@@ -97,8 +99,21 @@ func sessionInfoText(info protocol.SessionInfo) string {
 	if !info.Running && info.EndedAt != nil {
 		parts = append(parts, "ended "+formatSessionTime(*info.EndedAt))
 	}
-	parts = append(parts, formatBytes(info.BytesRecorded))
+	parts = append(parts, recordingText(info))
 	return strings.Join(parts, ", ")
+}
+
+// recordingText says whether bytes are being written right now, and how much is
+// kept when nothing is being written any more.
+func recordingText(info protocol.SessionInfo) string {
+	switch {
+	case info.Recording:
+		return "recording, " + formatBytes(info.BytesRecorded)
+	case info.BytesRecorded > 0:
+		return "not recording, " + formatBytes(info.BytesRecorded) + " kept"
+	default:
+		return "not recording"
+	}
 }
 
 func formatSessionTime(t time.Time) string {

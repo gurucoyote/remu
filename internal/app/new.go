@@ -16,6 +16,7 @@ func newNewCmd() *cobra.Command {
 	var viewer bool
 	var clientID string
 	var noPrompt bool
+	var record bool
 	var recordMax int64
 
 	cmd := &cobra.Command{
@@ -45,6 +46,7 @@ func newNewCmd() *cobra.Command {
 				Rows:           rows,
 				Cols:           cols,
 				RecordMaxBytes: recordMax,
+				Record:         record || cmd.Flags().Changed("record-max"),
 				SocketPath:     session.SocketOverride(),
 			}); err != nil {
 				return err
@@ -64,7 +66,8 @@ func newNewCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&force, "force", false, "steal control if another controller is present")
 	cmd.Flags().BoolVar(&viewer, "viewer", false, "attach as viewer")
 	cmd.Flags().StringVar(&clientID, "client-id", "", "explicit client id")
-	cmd.Flags().Int64Var(&recordMax, "record-max", defaultRecordMax, "stop recording after this many bytes (0 records everything)")
+	cmd.Flags().BoolVar(&record, "record", false, "record the terminal stream to disk (opt-in; the stream holds everything typed)")
+	cmd.Flags().Int64Var(&recordMax, "record-max", defaultRecordMax, "with --record: stop after this many bytes (0 records everything)")
 	cmd.Flags().BoolVar(&noPrompt, "no-prompt", false, "disable automatic prompt marker injection")
 	cmd.Flags().SetInterspersed(false)
 	return cmd

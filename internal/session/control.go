@@ -98,6 +98,35 @@ func QueryStatus(paths Paths, sessionName string) (protocol.Status, error) {
 	return resp.State, nil
 }
 
+// SetRecording switches the durable recording of a running session on or off.
+// The answer carries the state after the switch, so a client never has to guess.
+func SetRecording(paths Paths, sessionName string, on bool) (protocol.RecordResponse, error) {
+	conn, err := DialControl(paths.SocketPath)
+	if err != nil {
+		return protocol.RecordResponse{}, explainDialFailure(sessionName, paths, err)
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		return protocol.RecordResponse{}, err
+	}
+	if err := SendJSON(conn, protocol.RecordRequest{
+		Type:    protocol.MessageRecordReq,
+		Session: sessionName,
+		On:      on,
+	}); err != nil {
+		return protocol.RecordResponse{}, err
+	}
+	resp, err := ReadJSON[protocol.RecordResponse](conn)
+	if err != nil {
+		return protocol.RecordResponse{}, err
+	}
+	if !resp.OK {
+		return resp, fmt.Errorf("%s", resp.Message)
+	}
+	return resp, nil
+}
+
+// QueryScreen asks a running session for its rendered screen.
 func QueryScreen(paths Paths, sessionName string) (protocol.ScreenSnapshot, error) {
 	conn, err := DialControl(paths.SocketPath)
 	if err != nil {

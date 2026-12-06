@@ -41,11 +41,24 @@ func newAttachCmd() *cobra.Command {
 				return fmt.Errorf("%w: session %q is not running and no prior session data exists", session.ErrSessionNotRunning, sessionName)
 			}
 
-			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "remu: replaying previous session %q\n", sessionName); err != nil {
-				return err
+			// A session started without --record has no stream to replay; that
+			// is not an error, it just starts again without a prologue.
+			_, statErr := os.Stat(paths.RecordPath)
+			hasRecord := statErr == nil
+			if statErr != nil && !os.IsNotExist(statErr) {
+				return statErr
 			}
-			if err := replaySessionRecord(cmd.OutOrStdout(), paths.RecordPath); err != nil {
-				return err
+			if hasRecord {
+				if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "remu: replaying previous session %q\n", sessionName); err != nil {
+					return err
+				}
+				if err := replaySessionRecord(cmd.OutOrStdout(), paths.RecordPath); err != nil {
+					return err
+				}
+			} else {
+				if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "remu: session %q has no recording; starting it again without a replay\n", sessionName); err != nil {
+					return err
+				}
 			}
 
 			binary, err := os.Executable()
@@ -63,6 +76,10 @@ func newAttachCmd() *cobra.Command {
 				// Restarting a stopped session honours the same address as start,
 				// otherwise the caller waits for a socket the daemon never binds.
 				SocketPath: session.SocketOverride(),
+				// A session that was recorded keeps recording; one that was not
+				// stays silent, so attach cannot turn a private session into a
+				// transcript by accident.
+				Record: hasRecord,
 			}); err != nil {
 				return err
 			}

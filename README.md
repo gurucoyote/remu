@@ -12,8 +12,9 @@ measure what happens inside it.
 - Measuring is a command, not a library: `status`, `list`, `screen`, `diff`,
   `wait` and `expect` answer in JSON with exit codes, and `expect` does send,
   wait and compare in one call. A shell script or an agent can act on that.
-- Everything is recorded: raw bytes with timestamps, geometry changes, the exit
-  code, and who typed.
+- Recording is opt-in: with `--record` a session keeps raw bytes with
+  timestamps, geometry changes, the exit code and who typed. Off by default,
+  because the stream holds everything typed into the child, passwords included.
 - Local by default. One Unix socket per session, ssh for the remote case, and
   nothing to configure.
 
@@ -28,7 +29,7 @@ Goals:
 - one PTY-backed shell or command per session
 - one controller, many viewers
 - explicit acquire/release semantics
-- durable raw-stream recording and later replay
+- opt-in raw-stream recording and later replay
 - a non-interactive path for agents: send input, read the screen, read status
 - zero-config defaults
 
@@ -316,7 +317,10 @@ works without client ids. If a viewer takes control temporarily, a later
 ## Sessions, recording, replay
 
 - session state lives under `$XDG_CACHE_HOME/remu/sessions/<name>/`
-  (`control.sock`, `stream.rec`, `events.jsonl`, `session.json`)
+  (`control.sock`, `session.json`)
+- `--record` adds `stream.rec` and `events.jsonl`; without it nothing is
+  written, the live screen and every command still work, and a stopped session
+  has no screen left to rebuild (`screen` and `replay` say so)
 - `stream.rec` is the raw byte stream, unchanged, for measurements
 - `events.jsonl` is the second truth: every output chunk with its timestamp,
   every `resize` with rows and cols, and the `exit` with the child's code
@@ -325,11 +329,16 @@ works without client ids. If a viewer takes control temporarily, a later
   event file of 25 KB instead of 1.4 MB); old event files keep their inline
   payloads and are read the same way, and an offset past the end of the
   recording is an error rather than a silently short screen
-- the recording stops at `--record-max` bytes (64 MiB by default, `0` records
-  everything): the session keeps running, clients keep receiving output, one
-  `record_cap` event and a `daemon.log` line say where the file ended; pass the
-  flag before the session name (`start --record-max 0 shared`), because
-  everything after the name belongs to the child command
+- the recording stops after `--record-max` bytes per run (64 MiB by default,
+  `0` records everything): the session keeps running, clients keep receiving
+  output, one `record_cap` event and a `daemon.log` line say where the file
+  ended. The cap counts from the start of the run, so a restarted session
+  records again instead of stopping at its first byte; pass the flag before the
+  session name (`start --record-max 0 shared`), because everything after the
+  name belongs to the child command
+- `record on|off|status <session>` switches a running session without touching
+  it: off stops the bytes, on writes a `record_on` event carrying how many
+  bytes were never recorded, so a replay cannot pretend the gap was empty
 - `screen <session>` shows the rendered text of a running session, and rebuilds
   a stopped one from the event file at the geometry that was in force for each
   stretch; recordings that predate the event file fall back to `stream.rec`

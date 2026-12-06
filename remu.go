@@ -35,8 +35,11 @@ type Config struct {
 	Command []string
 	// Rows and Cols default to 80x24.
 	Rows, Cols int
-	// RecordMaxBytes caps the recording; zero means the daemon default (64 MiB).
+	// RecordMaxBytes caps one recording run; zero means no cap.
 	RecordMaxBytes int64
+	// Record turns the durable recording on. It is off by default: the stream
+	// holds everything typed, passwords included.
+	Record bool
 	// CacheHome names the directory below which sessions live. Empty means
 	// REMU_CACHE_HOME, then the user cache dir.
 	CacheHome string
@@ -108,6 +111,7 @@ func Start(cfg Config) (*Session, error) {
 			Cols:           cols,
 			NoPrompt:       true,
 			RecordMaxBytes: cfg.RecordMaxBytes,
+			Record:         cfg.Record,
 		})
 	}()
 	if err := session.WaitForControlSocket(paths.SocketPath, startedAt, 5*time.Second); err != nil {

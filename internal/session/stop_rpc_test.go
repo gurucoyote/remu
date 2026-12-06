@@ -24,6 +24,7 @@ func TestStopSessionEndsAnInProcessDaemon(t *testing.T) {
 			NoPrompt: true,
 			Rows:     24,
 			Cols:     80,
+			Record:   true,
 		})
 	}()
 	if err := WaitForControlSocket(paths.SocketPath, startedAt, 3*time.Second); err != nil {

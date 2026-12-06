@@ -53,7 +53,7 @@ func runToExit(t *testing.T, name string, command []string) Paths {
 	}
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- RunDaemon(Config{Name: name, Command: command, NoPrompt: true})
+		errCh <- RunDaemon(Config{Name: name, Command: command, NoPrompt: true, Record: true})
 	}()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {

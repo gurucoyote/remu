@@ -36,12 +36,15 @@ type Config struct {
 	// SocketPath puts the session at an explicit address instead of the cache
 	// tree; the other session files sit next to the socket.
 	SocketPath string
-	// RecordMaxBytes stops the recording once it holds this many bytes; the
-	// session keeps running and clients keep receiving output. Zero means no
-	// cap here; the CLI always passes an explicit value, so its 0 reaches the
-	// daemon as 0 and really disables the default cap. A TUI that redraws constantly writes megabytes per second, so
-	// an uncapped recording fills a disk within minutes.
+	// RecordMaxBytes caps one recording run; the session keeps running and
+	// clients keep receiving output. Zero means no cap. The cap counts from the
+	// run's start, so a restarted session whose file is already full records
+	// again instead of stopping at the first byte.
 	RecordMaxBytes int64
+	// Record turns the durable recording on at start. It is off by default:
+	// the stream holds everything typed, passwords included, and a shared
+	// session is no place for a transcript nobody asked for.
+	Record bool
 }
 
 type clientConn struct {
@@ -71,12 +74,15 @@ type runtime struct {
 	recordLimit  int64
 	recordCapped bool
 	// recordQueued is the offset the next recorded chunk will get. It is only
-	// touched by the PTY reader, which is also the only producer of recordCh,
-	// so the event file never needs a second source of truth for offsets.
+	// touched under rt.mu, because record on/off changes it from a control
+	// goroutine while the PTY reader appends.
 	recordQueued int64
-	recordDone   chan struct{}
-	term         *termstate.Model
-	queries      terminalQueryResponder
+	// recordGap counts bytes that arrived while recording was off, so the event
+	// written on the next "on" tells a replay how much it never saw.
+	recordGap  int64
+	recordDone chan struct{}
+	term       *termstate.Model
+	queries    terminalQueryResponder
 	// logFile is the daemon's own log writer, rotated by size. Nil means the
 	// session dir is not writable and the daemon logs to stderr instead.
 	logFile *daemonLog
@@ -108,6 +114,9 @@ func RunDaemon(cfg Config) error {
 		term:        termstate.New(rows, cols),
 		recordLimit: cfg.RecordMaxBytes,
 	}
+	// The state carries the switch the PTY reader and status read; the file
+	// itself is opened in startCommand only when this is true.
+	rt.state.Recording = cfg.Record
 
 	if err := rt.ensureSocketAvailable(); err != nil {
 		return err
@@ -160,6 +169,8 @@ func RunDaemon(cfg Config) error {
 func (rt *runtime) shutdown() {
 	rt.mu.Lock()
 	rt.state.Running = false
+	// Nothing is recorded after this point; the file stays where it is.
+	rt.state.Recording = false
 	meta := rt.metadataLocked()
 	ln := rt.ln
 	ptmx := rt.ptmx
@@ -187,27 +198,87 @@ func (rt *runtime) shutdown() {
 	}
 }
 
-func (rt *runtime) startCommand() error {
-	// A restarted session keeps its history, so the recording is appended to.
-	// The offsets must therefore start where the file ends, or the new events
-	// would point at bytes of the previous run.
+// openRecording opens the raw stream and the event file for appending. It is
+// the one place that makes a session recordable: start uses it when --record
+// was given, and record on uses it when a session started without it.
+func (rt *runtime) openRecording() error {
 	record, err := os.OpenFile(rt.paths.RecordPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return fmt.Errorf("open record file: %w", err)
 	}
-	rt.record = record
-	if info, err := record.Stat(); err == nil {
-		rt.recordQueued = info.Size()
-		rt.mu.Lock()
-		rt.state.BytesRecorded = info.Size()
-		rt.mu.Unlock()
-	}
-
+	info, statErr := record.Stat()
 	events, err := stream.OpenEventFile(rt.paths.EventsPath)
 	if err != nil {
+		_ = record.Close()
 		return fmt.Errorf("open event file: %w", err)
 	}
+	size := int64(0)
+	if statErr == nil {
+		size = info.Size()
+	}
+	rt.mu.Lock()
+	rt.record = record
 	rt.events = events
+	rt.recordQueued = size
+	rt.recordCapped = false
+	rt.state.BytesRecorded = size
+	// The cap counts from this run, not from the file's beginning: a restarted
+	// session whose file is already full must record again instead of stopping
+	// at the first byte.
+	if max := rt.config.RecordMaxBytes; max > 0 {
+		rt.recordLimit = size + max
+	} else {
+		rt.recordLimit = 0
+	}
+	rt.mu.Unlock()
+	return nil
+}
+
+// setRecording is the runtime switch behind "remu record on|off". Turning it
+// off keeps the file handle and the live session untouched; only durable bytes
+// stop. Turning it on after a gap writes an event with the number of bytes that
+// were never recorded, so a replay cannot pretend the time was empty.
+func (rt *runtime) setRecording(on bool) error {
+	rt.mu.Lock()
+	current := rt.state.Recording
+	needsOpen := on && rt.record == nil
+	rt.mu.Unlock()
+	if current == on {
+		return nil
+	}
+	if needsOpen {
+		if err := rt.openRecording(); err != nil {
+			return err
+		}
+	}
+
+	rt.mu.Lock()
+	gap := rt.recordGap
+	rt.recordGap = 0
+	rt.state.Recording = on
+	if on {
+		rt.recordCapped = false
+	}
+	rt.mu.Unlock()
+
+	now := time.Now()
+	if on {
+		rt.writeEvent(stream.RecordEvent{Type: stream.EventRecordOn, Timestamp: now, Bytes: int(gap)})
+	} else {
+		rt.writeEvent(stream.RecordEvent{Type: stream.EventRecordOff, Timestamp: now})
+	}
+	return rt.writeMetadata()
+}
+
+func (rt *runtime) startCommand() error {
+	// A restarted session keeps the history it chose to record, so the file is
+	// appended to. Without --record nothing is opened: no stream.rec, no event
+	// file, and the live session works exactly the same.
+	if rt.config.Record {
+		if err := rt.openRecording(); err != nil {
+			return err
+		}
+	}
 
 	command := rt.config.Command
 	if len(command) == 0 {
@@ -482,6 +553,13 @@ func (rt *runtime) handleConn(conn net.Conn) {
 			return
 		}
 		_ = rt.handleSendConn(conn, req)
+	case protocol.MessageRecordReq:
+		var req protocol.RecordRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			_ = sessionError(conn, "invalid record request")
+			return
+		}
+		_ = rt.handleRecordConn(conn, req)
 	default:
 		_ = sessionError(conn, "unsupported control message")
 	}
@@ -950,7 +1028,15 @@ func (rt *runtime) writeRecordLoop() {
 		lastMetadata = time.Now()
 	}
 	for chunk := range rt.recordCh {
-		written, err := rt.record.Write(chunk)
+		// record can be opened later by "record on", so the file is read under
+		// the lock that openRecording takes.
+		rt.mu.Lock()
+		rec := rt.record
+		rt.mu.Unlock()
+		if rec == nil {
+			continue
+		}
+		written, err := rec.Write(chunk)
 		if err != nil {
 			fmt.Fprintf(rt.daemonLogWriter(), "remu: write recording: %v\n", err)
 		}
@@ -971,8 +1057,20 @@ func (rt *runtime) writeRecordLoop() {
 // stream already holds them, and doubling every chunk made the event file the
 // larger of the two. The cap is applied here so the length in the event always
 // matches what the file received.
+//
+// The decision to record and the offset both happen under rt.mu, because
+// record on/off can change them from a control goroutine. The event is written
+// with writeEventRaw: the decision was made here, and a switch that lands in
+// between must not leave bytes in the file without an event pointing at them.
 func (rt *runtime) recordOutput(chunk []byte) {
-	if rt.recordingCapped() {
+	rt.mu.Lock()
+	if !rt.state.Recording {
+		rt.recordGap += int64(len(chunk))
+		rt.mu.Unlock()
+		return
+	}
+	if rt.recordCapped {
+		rt.mu.Unlock()
 		return
 	}
 	recorded := rt.recordQueued
@@ -981,6 +1079,7 @@ func (rt *runtime) recordOutput(chunk []byte) {
 	if limit > 0 {
 		remaining := limit - recorded
 		if remaining <= 0 {
+			rt.mu.Unlock()
 			rt.cutRecording(recorded)
 			return
 		}
@@ -989,16 +1088,19 @@ func (rt *runtime) recordOutput(chunk []byte) {
 		}
 	}
 	offset := recorded
-	rt.writeEvent(stream.RecordEvent{
+	rt.recordQueued = recorded + int64(len(data))
+	capped := limit > 0 && rt.recordQueued >= limit
+	rt.mu.Unlock()
+
+	rt.writeEventRaw(stream.RecordEvent{
 		Type:      stream.EventOutput,
 		Timestamp: time.Now(),
 		Offset:    &offset,
 		Length:    len(data),
 	})
 	rt.recordCh <- append([]byte(nil), data...)
-	rt.recordQueued = recorded + int64(len(data))
-	if limit > 0 && rt.recordQueued >= limit {
-		rt.cutRecording(rt.recordQueued)
+	if capped {
+		rt.cutRecording(offset + int64(len(data)))
 	}
 }
 
@@ -1139,6 +1241,7 @@ func (rt *runtime) snapshotStatusLocked() protocol.Status {
 		Rows:               rt.state.Rows,
 		Cols:               rt.state.Cols,
 		RecordPath:         rt.state.RecordPath,
+		Recording:          rt.state.Recording,
 		StartedAt:          rt.state.StartedAt,
 		EndedAt:            rt.state.EndedAt,
 		BytesRecorded:      rt.state.BytesRecorded,
@@ -1237,6 +1340,21 @@ func (rt *runtime) cleanup() {
 // writeEvent appends one line to the event file. Events are written under a
 // mutex so output, resize and exit keep their order in the file.
 func (rt *runtime) writeEvent(ev stream.RecordEvent) {
+	// Everything except the switch events only belongs in a file that is
+	// actually recording.
+	rt.mu.Lock()
+	recording := rt.state.Recording
+	rt.mu.Unlock()
+	if !recording && ev.Type != stream.EventRecordOn && ev.Type != stream.EventRecordOff {
+		return
+	}
+	rt.writeEventRaw(ev)
+}
+
+// writeEventRaw appends without asking whether recording is on. The caller has
+// already decided: recordOutput holds the decision from its own lock, and the
+// switch events must survive the flip they describe.
+func (rt *runtime) writeEventRaw(ev stream.RecordEvent) {
 	rt.eventsMu.Lock()
 	defer rt.eventsMu.Unlock()
 	if rt.events == nil {
@@ -1252,6 +1370,7 @@ func (rt *runtime) metadataLocked() Metadata {
 		Running:       rt.state.Running,
 		SocketPath:    rt.paths.SocketPath,
 		RecordPath:    rt.paths.RecordPath,
+		Recording:     rt.state.Recording,
 		Rows:          rt.state.Rows,
 		Cols:          rt.state.Cols,
 		StartedAt:     rt.state.StartedAt,
@@ -1265,6 +1384,23 @@ func (rt *runtime) metadataLocked() Metadata {
 		LastInputAt:   timePtr(rt.state.LastInputAt),
 		DaemonPID:     os.Getpid(),
 	}
+}
+
+// handleRecordConn switches the durable recording and answers with the state
+// after the switch, so `remu record on` can print what is now true.
+func (rt *runtime) handleRecordConn(conn net.Conn, req protocol.RecordRequest) error {
+	if err := rt.setRecording(req.On); err != nil {
+		return sessionError(conn, err.Error())
+	}
+	rt.mu.Lock()
+	status := rt.snapshotStatusLocked()
+	rt.mu.Unlock()
+	return json.NewEncoder(conn).Encode(protocol.RecordResponse{
+		Type:          protocol.MessageRecordResp,
+		OK:            true,
+		Recording:     status.Recording,
+		BytesRecorded: status.BytesRecorded,
+	})
 }
 
 func sessionError(conn net.Conn, msg string) error {
@@ -1406,6 +1542,9 @@ func daemonArgs(cfg Config) []string {
 	}
 	if cfg.Hold {
 		args = append(args, "--hold")
+	}
+	if cfg.Record {
+		args = append(args, "--record")
 	}
 	args = append(args, "--record-max", strconv.FormatInt(cfg.RecordMaxBytes, 10))
 	return args

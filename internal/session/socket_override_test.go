@@ -30,6 +30,7 @@ func TestIntegrationExplicitSocketServesWithoutMetadata(t *testing.T) {
 			Rows:       10,
 			Cols:       40,
 			SocketPath: socketPath,
+			Record:     true,
 		})
 	}()
 	if err := WaitForControlSocket(socketPath, startedAt, 3*time.Second); err != nil {

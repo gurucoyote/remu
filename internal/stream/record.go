@@ -22,6 +22,10 @@ const (
 	// Live output after it is not in the file, and a replay must say so instead
 	// of pretending the screen ended there.
 	EventRecordCap EventType = "record_cap"
+	// EventRecordOff marks the moment recording was switched off; EventRecordOn
+	// carries in Bytes how many bytes were never recorded in between.
+	EventRecordOff EventType = "record_off"
+	EventRecordOn  EventType = "record_on"
 )
 
 // RecordEvent is one line of the session event file: output bytes with the

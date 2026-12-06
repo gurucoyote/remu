@@ -30,6 +30,7 @@ func TestIntegrationHoldKeepsSessionAfterChildExit(t *testing.T) {
 			Rows:     10,
 			Cols:     40,
 			Hold:     true,
+			Record:   true,
 		})
 	}()
 	if err := WaitForControlSocket(paths.SocketPath, startedAt, 3*time.Second); err != nil {
@@ -134,6 +135,7 @@ func TestIntegrationWithoutHoldDaemonExitsWithChild(t *testing.T) {
 			NoPrompt: true,
 			Rows:     10,
 			Cols:     40,
+			Record:   true,
 		})
 	}()
 

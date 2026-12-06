@@ -31,6 +31,11 @@ const (
 	MessageStopResp   MessageType = "stop_resp"
 	MessageSend       MessageType = "send"
 	MessageSendResp   MessageType = "send_resp"
+	// MessageRecordReq switches the durable recording on or off at runtime. It
+	// exists because a capture nobody asked for is a transcript of everything
+	// typed, passwords included.
+	MessageRecordReq  MessageType = "record_req"
+	MessageRecordResp MessageType = "record_resp"
 	MessageError      MessageType = "error"
 )
 
@@ -122,6 +127,22 @@ type StopResponse struct {
 	Type    MessageType `json:"type"`
 	OK      bool        `json:"ok"`
 	Message string      `json:"message,omitempty"`
+}
+
+// RecordRequest turns the recording on or off. The answer carries the state
+// after the switch, so a client never has to guess.
+type RecordRequest struct {
+	Type    MessageType `json:"type"`
+	Session string      `json:"session"`
+	On      bool        `json:"on"`
+}
+
+type RecordResponse struct {
+	Type          MessageType `json:"type"`
+	OK            bool        `json:"ok"`
+	Message       string      `json:"message,omitempty"`
+	Recording     bool        `json:"recording"`
+	BytesRecorded int64       `json:"bytes_recorded"`
 }
 
 type ScreenRequest struct {
@@ -241,8 +262,11 @@ type SessionInfo struct {
 	EndedAt       *time.Time `json:"ended_at,omitempty"`
 	ExitCode      *int       `json:"exit_code,omitempty"`
 	BytesRecorded int64      `json:"bytes_recorded"`
-	LastOutputAt  time.Time  `json:"last_output_at,omitempty"`
-	RecordPath    string     `json:"record_path,omitempty"`
+	// Recording says whether durable bytes are being written right now. It is
+	// false for a session started without --record.
+	Recording    bool      `json:"recording"`
+	LastOutputAt time.Time `json:"last_output_at,omitempty"`
+	RecordPath   string    `json:"record_path,omitempty"`
 	// LastInputFrom and LastInputAt mark the last write into the PTY.
 	LastInputFrom string     `json:"last_input_from,omitempty"`
 	LastInputAt   *time.Time `json:"last_input_at,omitempty"`
@@ -264,12 +288,15 @@ type Status struct {
 	Rows               int            `json:"rows"`
 	Cols               int            `json:"cols"`
 	RecordPath         string         `json:"record_path"`
-	StartedAt          time.Time      `json:"started_at"`
-	EndedAt            *time.Time     `json:"ended_at,omitempty"`
-	BytesRecorded      int64          `json:"bytes_recorded"`
-	LastOutputAt       time.Time      `json:"last_output_at,omitempty"`
-	Command            []string       `json:"command,omitempty"`
-	ExitCode           *int           `json:"exit_code,omitempty"`
+	// Recording is the live state of the durable recording; it changes when a
+	// client sends record_req.
+	Recording     bool       `json:"recording"`
+	StartedAt     time.Time  `json:"started_at"`
+	EndedAt       *time.Time `json:"ended_at,omitempty"`
+	BytesRecorded int64      `json:"bytes_recorded"`
+	LastOutputAt  time.Time  `json:"last_output_at,omitempty"`
+	Command       []string   `json:"command,omitempty"`
+	ExitCode      *int       `json:"exit_code,omitempty"`
 	// Held marks a session whose child exited while the daemon stays alive.
 	Held bool `json:"held,omitempty"`
 	// LastInputFrom and LastInputAt mark the last write into the PTY, so a

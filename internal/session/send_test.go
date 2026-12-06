@@ -137,7 +137,7 @@ func TestIntegrationDaemonExitsWhenChildEndsDuringStartup(t *testing.T) {
 	}
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- RunDaemon(Config{Name: name, Command: []string{trueCmd}, NoPrompt: true})
+		errCh <- RunDaemon(Config{Name: name, Command: []string{trueCmd}, NoPrompt: true, Record: true})
 	}()
 
 	select {

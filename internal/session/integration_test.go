@@ -150,6 +150,7 @@ func TestIntegrationSecondLiveDaemonDoesNotClobberSession(t *testing.T) {
 			Name:     name,
 			Command:  []string{"/bin/sh"},
 			NoPrompt: true,
+			Record:   true,
 		})
 	}()
 
@@ -1293,6 +1294,9 @@ func startSizedTestDaemon(t *testing.T, name string, command []string, noPrompt 
 			NoPrompt: noPrompt,
 			Rows:     rows,
 			Cols:     cols,
+			// Most tests here inspect the recording; the default (no file at
+			// all) has its own test.
+			Record: true,
 		})
 	}()
 
@@ -1605,6 +1609,7 @@ func TestIntegrationRecordingStopsAtTheLimit(t *testing.T) {
 			Command:        []string{"/bin/sh", "-c", "i=0; while [ $i -lt 3000 ]; do echo zeile-$i; i=$((i+1)); done; sleep 3"},
 			NoPrompt:       true,
 			RecordMaxBytes: limit,
+			Record:         true,
 		})
 	}()
 	if err := WaitForControlSocket(paths.SocketPath, startedAt, 3*time.Second); err != nil {
