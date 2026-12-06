@@ -1,7 +1,6 @@
 package session
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -26,10 +25,18 @@ func SendJSON(conn net.Conn, msg any) error {
 	return err
 }
 
+// maxControlMessage bounds one JSON line; a peer that never sends a newline must
+// not grow our memory without end.
+const maxControlMessage = 8 << 20
+
+// ReadJSON reads exactly one message and nothing beyond it. It reads byte by
+// byte on purpose: a buffered reader swallows the next message when two arrive
+// in one packet, and the following call would then block on a socket that has
+// nothing left to send. Control messages are small; a large styled screen pays
+// a few milliseconds for correctness.
 func ReadJSON[T any](conn net.Conn) (T, error) {
 	var out T
-	reader := bufio.NewReader(conn)
-	line, err := reader.ReadBytes('\n')
+	line, err := readMessageLine(conn)
 	if err != nil {
 		return out, err
 	}
@@ -37,6 +44,26 @@ func ReadJSON[T any](conn net.Conn) (T, error) {
 		return out, err
 	}
 	return out, nil
+}
+
+func readMessageLine(conn net.Conn) ([]byte, error) {
+	line := make([]byte, 0, 256)
+	var one [1]byte
+	for {
+		n, err := conn.Read(one[:])
+		if n > 0 {
+			if one[0] == '\n' {
+				return line, nil
+			}
+			line = append(line, one[0])
+			if len(line) > maxControlMessage {
+				return nil, fmt.Errorf("control message exceeds %d bytes without a newline", maxControlMessage)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 }
 
 func QueryStatus(paths Paths, sessionName string) (protocol.Status, error) {
