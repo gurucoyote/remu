@@ -66,34 +66,41 @@ func killOneSession(cmd *cobra.Command, sessionName string) error {
 		// session; a forwarded socket carries no metadata with it.
 		return fmt.Errorf("%w: %s has no metadata at %s; kill must run where the daemon runs", session.ErrSessionNotRunning, sessionName, paths.MetaPath)
 	}
-	// Normally the child carries the session: stopping it ends the daemon. In a
-	// held session the child is already gone, so the daemon itself is the
-	// target.
-	targetPID := meta.PID
-	if meta.Held && meta.DaemonPID > 0 {
-		targetPID = meta.DaemonPID
-	}
-	proc, err := os.FindProcess(targetPID)
-	if err != nil {
-		return err
-	}
-	if err := proc.Signal(syscall.SIGTERM); err != nil {
-		if errors.Is(err, os.ErrProcessDone) || err == syscall.ESRCH {
-			_, err := fmt.Fprintf(cmd.OutOrStdout(), "session %q already stopped\n", sessionName)
+	// Stop the child and everything it started first: a grandchild that keeps
+	// the PTY open would otherwise leave the daemon waiting.
+	if meta.PID > 0 {
+		if err := syscall.Kill(-meta.PID, syscall.SIGTERM); err != nil && err != syscall.ESRCH {
 			return err
 		}
-		return err
 	}
 	if waitForStopped(paths, sessionName, 3*time.Second) {
 		_, err := fmt.Fprintf(cmd.OutOrStdout(), "session %q stopped\n", sessionName)
 		return err
 	}
-	if err := proc.Signal(syscall.SIGKILL); err != nil {
-		if errors.Is(err, os.ErrProcessDone) || err == syscall.ESRCH {
-			_, err := fmt.Fprintf(cmd.OutOrStdout(), "session %q already stopped\n", sessionName)
+
+	// Still alive: the held case (child gone, daemon stays) or a child that
+	// ignored SIGTERM. Ask the daemon to shut down; its shutdown ends the group.
+	daemonPID := meta.DaemonPID
+	if daemonPID == 0 {
+		daemonPID = meta.PID
+	}
+	// A daemon started inside this process (tests run RunDaemon in a goroutine)
+	// must never be signalled with its own pid: that would kill the caller.
+	inProcess := daemonPID == os.Getpid()
+	if !inProcess && daemonPID > 0 {
+		if err := syscall.Kill(daemonPID, syscall.SIGTERM); err != nil && err != syscall.ESRCH {
 			return err
 		}
+	}
+	if waitForStopped(paths, sessionName, 3*time.Second) {
+		_, err := fmt.Fprintf(cmd.OutOrStdout(), "session %q stopped\n", sessionName)
 		return err
+	}
+	if meta.PID > 0 {
+		_ = syscall.Kill(-meta.PID, syscall.SIGKILL)
+	}
+	if !inProcess && daemonPID > 0 {
+		_ = syscall.Kill(daemonPID, syscall.SIGKILL)
 	}
 	if waitForStopped(paths, sessionName, 2*time.Second) {
 		_, err := fmt.Fprintf(cmd.OutOrStdout(), "session %q killed\n", sessionName)
