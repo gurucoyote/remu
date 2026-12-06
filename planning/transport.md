@@ -104,8 +104,15 @@ nur Control Mode und ein tmux-Client gegen den Daemon.
 
 ## Offene Fragen
 
-- Name des Alias-Werkzeugs (eigener Befehl, Wrapper-Skript, oder ein
-  `remu tmux <verb>`-Unterbaum).
-- Ob `list` und `rm` über einen weitergeleiteten Socket Sinn ergeben oder ob der
-  Fernzugang bei status, screen, send, wait und attach bleibt. `list` liest den
-  Ordner, ein Fernzugang ohne Ordner sieht also andere Sitzungen als der Host.
+Beantwortet am 06.12.2026: der Alias ist ein eigener Unterbaum `remu tmux
+<verb>` (remu-2z1.3), und `list` liest mit `--socket` den Daemon, der Name kommt
+von dort; `kill` und `rm` bleiben wirtsgebunden und sagen das (README,
+Abschnitt Socket address and forwarding).
+
+Noch offen:
+
+- Ob `list` über eine Weiterleitung mehr zeigen soll als die eine Sitzung hinter
+  diesem Socket; heute ist genau das die ehrliche Antwort aus einem fremden
+  Ordner.
+- Ob `kill` und `rm` je über eine Weiterleitung gehen sollen; dafür bräuchte der
+  Daemon Befehle, die heute nur der Wirt ausführt.
