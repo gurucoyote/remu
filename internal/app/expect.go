@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -46,6 +47,9 @@ func newExpectCmd() *cobra.Command {
 			}
 			if !cmd.Flags().Changed("wait") {
 				return usageError("--wait is required")
+			}
+			if strings.TrimSpace(waitText) == "" {
+				return usageError("--wait needs text to look for; an empty pattern always times out")
 			}
 			paths, err := session.ResolvePaths(sessionName)
 			if err != nil {
@@ -118,7 +122,20 @@ func expectScreen(paths session.Paths, sessionName string, q expectQuery) (expec
 	if q.timeout > 0 {
 		deadline = time.Now().Add(q.timeout)
 	}
+	lastProbe := time.Time{}
 	for {
+		// A stopped session never changes again. Without this probe, expect
+		// worked through its whole timeout (or forever with --timeout 0) while
+		// re-parsing the recording twenty times a second.
+		if time.Since(lastProbe) >= 200*time.Millisecond {
+			lastProbe = time.Now()
+			status, statusErr := session.QueryStatus(paths, sessionName)
+			if statusErr != nil || !status.Running {
+				return expectResult{}, &session.StoppedError{
+					Message: fmt.Sprintf("session %q is stopped; there is no screen left to change", sessionName),
+				}
+			}
+		}
 		snapshot, err := loadScreenSnapshot(paths, sessionName)
 		if err != nil {
 			return expectResult{}, err
