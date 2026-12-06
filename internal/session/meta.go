@@ -150,6 +150,11 @@ func ClearSessionRecord(paths Paths) error {
 	if err := os.Remove(paths.RecordPath); err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	// The events point into the recording; leaving them behind makes every later
+	// read fail on a missing or wrong stream.
+	if err := os.Remove(paths.EventsPath); err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	meta.BytesRecorded = 0
 	return WriteMetadata(paths.MetaPath, meta)
 }

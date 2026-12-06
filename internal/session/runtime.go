@@ -112,6 +112,14 @@ func RunDaemon(cfg Config) error {
 		return err
 	}
 	defer rt.cleanup()
+	// The initial metadata carries the real size, so a restart never reports
+	// fewer bytes than the file holds.
+	rt.mu.Lock()
+	initial := rt.metadataLocked()
+	rt.mu.Unlock()
+	if err := WriteMetadata(rt.paths.MetaPath, initial); err != nil {
+		return err
+	}
 
 	// A held session outlives its child, so the daemon needs its own way out:
 	// on SIGTERM/SIGINT it marks the session stopped, removes the socket and
@@ -154,11 +162,20 @@ func (rt *runtime) shutdown() {
 }
 
 func (rt *runtime) startCommand() error {
+	// A restarted session keeps its history, so the recording is appended to.
+	// The offsets must therefore start where the file ends, or the new events
+	// would point at bytes of the previous run.
 	record, err := os.OpenFile(rt.paths.RecordPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return fmt.Errorf("open record file: %w", err)
 	}
 	rt.record = record
+	if info, err := record.Stat(); err == nil {
+		rt.recordQueued = info.Size()
+		rt.mu.Lock()
+		rt.state.BytesRecorded = info.Size()
+		rt.mu.Unlock()
+	}
 
 	events, err := stream.OpenEventFile(rt.paths.EventsPath)
 	if err != nil {
