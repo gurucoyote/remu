@@ -615,9 +615,9 @@ func (rt *runtime) handleInput(msg protocol.InputMessage) error {
 // and how to get out.
 func heldMessage(exitCode *int) string {
 	if exitCode != nil {
-		return fmt.Sprintf("session is held: the child exited with %d; press ctrl-] to detach or run remu kill", *exitCode)
+		return fmt.Sprintf("session is held: the child exited with %d; press ctrl-\\ to detach or run remu kill", *exitCode)
 	}
-	return "session is held: the child has exited; press ctrl-] to detach or run remu kill"
+	return "session is held: the child has exited; press ctrl-\\ to detach or run remu kill"
 }
 
 func (rt *runtime) handleResize(msg protocol.ResizeMessage) error {
