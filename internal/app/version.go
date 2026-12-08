@@ -12,16 +12,20 @@ import (
 // -ldflags "-X github.com/gurucoyote/remu/internal/app.buildVersion=1.2.3".
 var buildVersion = "dev"
 
-// versionDetail names the build a bug report should quote: the module version,
-// the VCS revision when the binary came from git, and whether the tree had
-// uncommitted changes at build time.
+// versionDetail names the build a bug report should quote: the version baked in
+// at build time, otherwise the module version, plus the VCS revision when the
+// binary came from git and whether the tree had uncommitted changes.
 func versionDetail() string {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return buildVersion
 	}
-	version := buildVersion
-	if info.Main.Version != "" && info.Main.Version != "(devel)" {
+	// The baked-in version wins: a release sets it from the tag, and the module
+	// version of a local build is only a pseudo-version of the last commit.
+	version := "dev"
+	if buildVersion != "dev" {
+		version = buildVersion
+	} else if info.Main.Version != "" && info.Main.Version != "(devel)" {
 		version = info.Main.Version
 	}
 	revision, dirty := "", false

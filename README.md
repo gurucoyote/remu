@@ -66,7 +66,7 @@ how they are reached; they are addressing, not behaviour.
 ## Build
 
 ```sh
-./scripts/build-remu.sh      # writes bin/remu
+./scripts/build-remu.sh      # writes bin/remu, version from git describe
 go build ./... && go vet ./... && go test ./...
 ```
 
