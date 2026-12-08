@@ -11,9 +11,9 @@ func TestVersionDetailPrefersTheBuildVersion(t *testing.T) {
 	old := buildVersion
 	t.Cleanup(func() { buildVersion = old })
 
-	buildVersion = "v0.1.0"
+	buildVersion = "0.1.0"
 	got := versionDetail()
-	if !strings.HasPrefix(got, "v0.1.0 ") {
+	if !strings.HasPrefix(got, "0.1.0 ") {
 		t.Fatalf("versionDetail() = %q, want it to start with the build version", got)
 	}
 	if strings.Contains(got, "v0.0.0-") {
