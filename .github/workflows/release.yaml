@@ -1,0 +1,20 @@
+# A tag becomes a release, packaged by akmesh's shared workflow.
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    uses: gurucoyote/akmesh/.github/workflows/sibling-release.yaml@main
+    with:
+      name: remu
+      commands: remu
+      description: 'A shared terminal, so two sessions see one screen'
+      licence: BSD-3-Clause
+      version_var: github.com/gurucoyote/remu/internal/app.buildVersion
