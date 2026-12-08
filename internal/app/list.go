@@ -29,38 +29,9 @@ func newListCmd() *cobra.Command {
 		Long: "Prints one line per session. With --json it prints the versioned\n" +
 			"schema from planning/agent-json-v1.md.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			baseDir, err := session.DefaultBaseDir()
+			infos, err := collectSessionInfos()
 			if err != nil {
 				return err
-			}
-			var names []string
-			if override := session.SocketOverride(); override != "" {
-				// A forwarded socket is one session, not a directory of them.
-				baseDir = filepath.Dir(override)
-				names = []string{filepath.Base(baseDir)}
-			} else {
-				names, err = session.ListSessionNames(baseDir)
-				if err != nil {
-					return err
-				}
-			}
-
-			infos := make([]protocol.SessionInfo, 0, len(names))
-			for _, name := range names {
-				paths, err := session.ResolvePaths(name)
-				if err != nil {
-					return err
-				}
-				meta, err := session.ReadMetadata(paths.MetaPath)
-				if err != nil {
-					// Without metadata the daemon is the only witness: that is
-					// the forwarded-socket case.
-					if live, qerr := session.QueryStatus(paths, name); qerr == nil {
-						infos = append(infos, buildSessionInfo(live.Name, session.Metadata{}, &live))
-					}
-					continue
-				}
-				infos = append(infos, buildSessionInfo(sessionInfoName(name, meta), meta, nil))
 			}
 
 			if asJSON {
@@ -94,4 +65,43 @@ func newListCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the versioned session schema")
 	return cmd
+}
+
+// collectSessionInfos reads the cache tree the way list does. The tmux and
+// screen spellings share it, so the three lists cannot drift apart.
+func collectSessionInfos() ([]protocol.SessionInfo, error) {
+	baseDir, err := session.DefaultBaseDir()
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	if override := session.SocketOverride(); override != "" {
+		// A forwarded socket is one session, not a directory of them.
+		baseDir = filepath.Dir(override)
+		names = []string{filepath.Base(baseDir)}
+	} else {
+		names, err = session.ListSessionNames(baseDir)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	infos := make([]protocol.SessionInfo, 0, len(names))
+	for _, name := range names {
+		paths, err := session.ResolvePaths(name)
+		if err != nil {
+			return nil, err
+		}
+		meta, err := session.ReadMetadata(paths.MetaPath)
+		if err != nil {
+			// Without metadata the daemon is the only witness: that is the
+			// forwarded-socket case.
+			if live, qerr := session.QueryStatus(paths, name); qerr == nil {
+				infos = append(infos, buildSessionInfo(live.Name, session.Metadata{}, &live))
+			}
+			continue
+		}
+		infos = append(infos, buildSessionInfo(sessionInfoName(name, meta), meta, nil))
+	}
+	return infos, nil
 }

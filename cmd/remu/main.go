@@ -7,5 +7,6 @@ import (
 )
 
 func main() {
-	os.Exit(app.Command(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	args := app.ArgsForProgram(os.Args[0], os.Args[1:])
+	os.Exit(app.Command(args, os.Stdin, os.Stdout, os.Stderr))
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -35,15 +36,16 @@ func newTmuxCmd() *cobra.Command {
 		Use:   "tmux <verb>",
 		Short: "Use the common tmux commands against a remu session",
 		Long: "Maps tmux verbs onto remu: send-keys, capture-pane, has-session,\n" +
-			"kill-session and wait-for. There are no panes, windows, layouts or\n" +
-			"keybindings, and no tmux wire protocol: each verb calls the remu command\n" +
-			"of the same meaning.",
+			"kill-session, new-session, list-sessions and wait-for. There are no panes,\n" +
+			"windows, layouts or keybindings, and no tmux wire protocol: each verb calls\n" +
+			"the remu command of the same meaning. A verb that needs a window or a pane\n" +
+			"is refused with a reason instead of pretending.",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
-				return usageError("a verb is required: send-keys, capture-pane, has-session, kill-session, wait-for")
+				return usageError("a verb is required: send-keys, capture-pane, has-session, kill-session, new-session, list-sessions, wait-for")
 			}
-			return usageError("unknown tmux verb %q; known verbs: send-keys, capture-pane, has-session, kill-session, wait-for", args[0])
+			return usageError("unknown tmux verb %q; known verbs: send-keys, capture-pane, has-session, kill-session, new-session, list-sessions, wait-for (windows and panes are refused on purpose)", args[0])
 		},
 	}
 	cmd.AddCommand(
@@ -51,7 +53,13 @@ func newTmuxCmd() *cobra.Command {
 		newTmuxCapturePaneCmd(),
 		newTmuxHasSessionCmd(),
 		newTmuxKillSessionCmd(),
+		newTmuxNewSessionCmd(),
+		newTmuxListSessionsCmd(),
 		newTmuxWaitForCmd(),
+		newTmuxRefusedCmd("new-window"),
+		newTmuxRefusedCmd("split-window"),
+		newTmuxRefusedCmd("select-pane"),
+		newTmuxRefusedCmd("list-panes"),
 	)
 	return cmd
 }
@@ -69,13 +77,16 @@ func tmuxTarget(target string, args []string) (string, error) {
 
 func newTmuxSendKeysCmd() *cobra.Command {
 	var target, origin string
+	var literal bool
 
 	cmd := &cobra.Command{
-		Use:   "send-keys [-t session] key...",
+		Use:   "send-keys [-t session] [-l] key...",
 		Short: "Type keys into the session",
 		Long: "Like tmux send-keys: the arguments are sent as they are, with no Enter\n" +
 			"appended. Enter, Tab, Space, Escape, Backspace and C-a..C-z are translated;\n" +
-			"anything else is literal text. Modifyers other than Ctrl are not supported.",
+			"anything else is literal text. With -l every argument is literal, so a word\n" +
+			"that looks like a key name reaches the child unchanged. Modifiers other\n" +
+			"than Ctrl are not supported.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name, err := tmuxTarget(target, nil)
 			if err != nil {
@@ -84,8 +95,10 @@ func newTmuxSendKeysCmd() *cobra.Command {
 			if len(args) == 0 {
 				return usageError("send-keys needs at least one key")
 			}
-			payload, err := tmuxKeys(args)
-			if err != nil {
+			var payload []byte
+			if literal {
+				payload = []byte(strings.Join(args, ""))
+			} else if payload, err = tmuxKeys(args); err != nil {
 				return err
 			}
 			paths, err := session.ResolvePaths(name)
@@ -100,6 +113,7 @@ func newTmuxSendKeysCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&target, "target", "t", "", "session name")
 	cmd.Flags().StringVar(&origin, "as", "tmux", "name recorded as who typed")
+	cmd.Flags().BoolVarP(&literal, "literal", "l", false, "send the arguments literally instead of translating key names")
 	return cmd
 }
 

@@ -245,14 +245,16 @@ across operating systems.
 
 ## tmux commands
 
-`remu tmux <verb>` maps the five tmux verbs that agents and scripts use. There
-is no tmux server, no tmux wire protocol and no pane tree: each verb calls the
-remu command with the same meaning.
+`remu tmux <verb>` maps the tmux verbs that agents and scripts use. There is no
+tmux server, no tmux wire protocol and no pane tree: each verb calls the remu
+command with the same meaning.
 
 | tmux | remu | notes |
 | --- | --- | --- |
-| `send-keys -t s key...` | `remu tmux send-keys -t s key...` | keys are literal and no Enter is appended; `Enter`, `Tab`, `Space`, `Escape`, `BSpace` and `C-a`..`C-z` are translated |
+| `new-session -d -s s cmd...` | `remu tmux new-session -d -s s cmd...` | starts detached like `remu start`; the words are one shell command (`$SHELL -c`), as in tmux; `-s` is required, `-x`/`-y` set the size |
+| `send-keys -t s key...` | `remu tmux send-keys -t s key...` | keys are literal and no Enter is appended; `Enter`, `Tab`, `Space`, `Escape`, `BSpace` and `C-a`..`C-z` are translated; `-l` sends every word unchanged |
 | `capture-pane -t s -p` | `remu tmux capture-pane -t s` | exactly the text `remu screen` prints; `-S -N` includes N scrolled-off lines, `-S -` everything the session kept |
+| `list-sessions` | `remu tmux list-sessions` | one line per live session, `<name>: running`; exit 1 when none is running |
 | `has-session -t s` | `remu tmux has-session -t s` | 0 while running, 1 otherwise |
 | `kill-session -t s` | `remu tmux kill-session -t s` | same as `remu kill`, without the confirmation line |
 | `wait-for channel` | `remu tmux wait-for -t s --text X`, `--idle D`, `--exit` | tmux waits on named channels; remu waits on the screen, on quiet output or on the child |
@@ -261,9 +263,50 @@ Exit codes: 0 success, 1 for any failure including a missing session, 2 for a
 wrong call. One exception, on purpose: `wait-for --exit` returns the child's own
 status, like `remu wait --exit`.
 
-Deliberately missing: panes, windows, layouts, keybindings, `attach-session`,
-`new-session` and the control mode (`-CC`). Those need a server architecture
-remu does not have; the idea is written down in `planning/transport.md`.
+A verb that needs a window or a pane - `new-window`, `split-window`,
+`select-pane`, `list-panes` - is refused with exit 2 and a message that names the
+way out: one session per task. They are not silently ignored, because an agent
+that believes it opened a window would read the wrong screen next.
+
+Deliberately missing beyond that: layouts, keybindings, `attach-session` and the
+control mode (`-CC`). Those need a server architecture remu does not have; the
+idea is written down in `planning/transport.md`.
+
+## A binary named tmux or screen
+
+A symlink with the right name makes the familiar call work without a wrapper
+script, because the binary reads its own name:
+
+```sh
+ln -s /root/remu/bin/remu ~/bin/tmux
+ln -s /root/remu/bin/remu ~/bin/screen
+tmux new-session -d -s build -- bash
+tmux send-keys -t build 'make test' Enter
+tmux has-session -t build && tmux capture-pane -p -S -50 -t build
+```
+
+A command that ends at once ends the session: unlike tmux, remu has no server
+that keeps the window around, so `new-session -d -s x ls` reports that the
+session ended and leaves the screen for reading until `remu rm x`. Start a
+shell, a server or a long job when the session should stay up.
+
+As `screen` it speaks screen's command line:
+
+| screen | effect |
+| --- | --- |
+| `screen -dmS name [command]` | start detached, like `remu start name command` |
+| `screen -ls` | one line per live session, `<name>` and `(Attached)` or `(Detached)`; exit 1 when none |
+| `screen -S name -X stuff TEXT` | type TEXT literally, no Enter; `-p N` is accepted and ignored |
+| `screen -S name -X hardcopy [file]` | write the visible screen to file, or to stdout without a file |
+| `screen -S name -X quit` | stop the session |
+
+`screen -r`, `-x` and a bare `-S name` would attach; remu refuses them and points
+at `remu attach`, which is where the prefix key lives. Everything after
+`-dmS name` belongs to the child, so `screen -dmS b /bin/sh -c 'make test'` keeps
+its `-c`.
+
+Keep the symlink out of a directory that shadows a real tmux or screen if you use
+both: name it in a separate directory and put that first on PATH.
 
 ## Script mode: one call
 

@@ -68,6 +68,7 @@ func NewRootCmd() *cobra.Command {
 		newRecordCmd(),
 		newKillCmd(),
 		newTmuxCmd(),
+		newScreenCompatCmd(),
 		newExpectCmd(),
 	)
 
