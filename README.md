@@ -417,6 +417,10 @@ works without client ids. If a viewer takes control temporarily, a later
 - `replay --timing <session>` writes the output again with the recorded gaps
 - `replay --steps <session>` prints one plain-text frame per recorded geometry,
   so the wrapping before and after a resize stays visible
+- `replay --text <session>` prints the recording as readable text: colours and
+  cursor codes drop out, a progress bar keeps its last state, and
+  `--timestamps` puts the arrival time in front of each line. It exists only
+  where `--record` wrote the stream, because a text log holds the same content
 - `attach <session>` on a stopped session prints its last recorded screen and
   stops with the child's exit code (3); it never restarts by itself
 - `attach --restart <session>` asks for that start: it replays the old output,

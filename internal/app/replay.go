@@ -15,8 +15,10 @@ import (
 
 func newReplayCmd() *cobra.Command {
 	var (
-		timing bool
-		steps  bool
+		timing     bool
+		steps      bool
+		text       bool
+		timestamps bool
 	)
 
 	cmd := &cobra.Command{
@@ -25,11 +27,21 @@ func newReplayCmd() *cobra.Command {
 		Long: "Without flags replay writes the raw recorded bytes, unchanged.\n\n" +
 			"--timing writes the output again with the gaps recorded between chunks.\n" +
 			"--steps renders one screen per stretch of geometry, so the wrapping before\n" +
-			"and after a resize stays visible.",
+			"and after a resize stays visible.\n\n" +
+			"--text prints the recorded output as readable text: escape sequences drop\n" +
+			"out, so a coloured program leaves words. --timestamps prefixes each line\n" +
+			"with the time its chunk arrived. A text log holds the session content, so\n" +
+			"it exists only where --record already wrote the stream.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if timing && steps {
 				return usageError("--timing and --steps cannot be combined")
+			}
+			if text && (timing || steps) {
+				return usageError("--text cannot be combined with --timing or --steps")
+			}
+			if timestamps && !text {
+				return usageError("--timestamps only makes sense together with --text")
 			}
 			sessionName, err := resolveSessionArg(args)
 			if err != nil {
@@ -40,6 +52,9 @@ func newReplayCmd() *cobra.Command {
 				return err
 			}
 
+			if text {
+				return replayText(cmd, paths, sessionName, timestamps)
+			}
 			if timing {
 				return replayTiming(cmd, paths)
 			}
@@ -62,6 +77,8 @@ func newReplayCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&timing, "timing", false, "replay output with the recorded time gaps")
 	cmd.Flags().BoolVar(&steps, "steps", false, "render one screen per recorded geometry")
+	cmd.Flags().BoolVar(&text, "text", false, "print the recording as plain text")
+	cmd.Flags().BoolVar(&timestamps, "timestamps", false, "prefix each text line with its arrival time")
 	return cmd
 }
 
