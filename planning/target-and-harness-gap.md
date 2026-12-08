@@ -236,3 +236,39 @@ Gelesen aus dem CSV-Export des Bazaarat-Decks.
 
 Empfehlung offen, Entscheidung bei Martin. Kein Name wird hier festgelegt.
 
+
+## Stand 2026-12-08: was von den Messlücken zu ist
+
+Dieser Abschnitt ist ein Nachtrag, keine Neumessung. Er hält fest, welche
+Lücken aus der Messung vom 05.12. zwischenzeitlich geschlossen wurden und welche
+weiter offen sind, damit der Text nicht als aktueller Befund gelesen wird.
+
+Geschlossen (Epic remu-xh1, Commits 59144c6, ad09f92, 15f2d26, b9eea9f,
+a5f8a2f, f06eac5):
+
+- Verlauf lesbar: `screen --history`, `--from-line` und `tmux capture-pane -S`
+  lesen jetzt auch Zeilen oberhalb des Schirms; die Ringgröße ist `REMU_HISTORY`.
+- Die drei Kontrollzeichen `Ctrl-\`, `Ctrl-]` und `Ctrl-/` erreichen wieder das
+  Kind (SIGQUIT, vim-Tagsprung, Rückgängig); `attach` schickt sie nicht mehr
+  ungefragt in den Client. Das war die stille Falle bei `vim`.
+- Die tmux-Aufrufe, die ein Harness tatsächlich fährt, laufen: `new-session -d
+  -s`, `send-keys` (auch `-l`), `capture-pane -p -S -N`, `has-session`,
+  `list-sessions`, `kill-session`, `wait-for`. Fenster- und Pane-Verben werden
+  mit Exit 2 und Begründung abgelehnt statt halb beantwortet.
+- `screen` als Symlink auf das Binary beantwortet `-dmS`, `-ls`,
+  `-S name -X stuff|hardcopy|quit`.
+- `attach` auf eine gestoppte Sitzung startet nicht mehr still neu: letzter
+  Schirm, Exit-Code, Exit 3, Neustart nur mit `--restart`.
+- Angehängtes `attach` mit gepipetem Input funktioniert (am 08.12. geprüft:
+  `printf 'echo piped-ok\nexit\n' | remu attach s` endet mit 0). Der Befund
+  „läuft in denselben Timeout" von Zeile 186 gilt nicht mehr; `AttachOptions`
+  hat seit remu-xh1.2 eigene Stdin-/Stdout-Felder.
+
+Weiter offen:
+
+- Es gibt keinen tmux-Server und keine Fenster: ein Kommando, das sofort endet,
+  beendet die Sitzung. Ein Harness, das ein Fenster „offen lassen" will, muss
+  eine Shell oder einen langen Prozess starten.
+- Kein Control-Mode (`-CC`) und kein Drahtformat; die Fläche ist die CLI.
+- Der Schirm ist ein Modell, kein vollständiger Emulator (siehe README,
+  „Current limitations").

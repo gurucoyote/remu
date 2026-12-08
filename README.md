@@ -332,6 +332,10 @@ at `remu attach`, which is where the prefix key lives. Everything after
 `-dmS name` belongs to the child, so `screen -dmS b /bin/sh -c 'make test'` keeps
 its `-c`.
 
+Exit codes follow screen's habit rather than remu's table: 0 on success and 1 for
+any failure, including a wrong command line, because a script that checks screen's
+status only knows those two. The tmux spelling keeps 0/1/2 as described above.
+
 Keep the symlink out of a directory that shadows a real tmux or screen if you use
 both: name it in a separate directory and put that first on PATH.
 
@@ -507,6 +511,9 @@ depends on those gets silence, not a made-up answer.
 ## Current limitations
 
 - version 0: the CLI and the JSON shapes are documented, but both may still move before 1.0
+- one screen per session: there are no windows, panes or splits, and no server
+  that keeps a window alive. A command that ends at once ends the session, and
+  the tmux and screen spellings refuse what needs a window (exit 2)
 - the sidecar screen model is not a full terminal emulator: it renders text,
   cursor, size and alternate-screen state, not every attribute
 - terminal queries are answered by remu, not by the attached terminal: DA2,
