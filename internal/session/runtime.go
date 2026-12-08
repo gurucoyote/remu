@@ -723,12 +723,13 @@ func (rt *runtime) handleInput(msg protocol.InputMessage) error {
 }
 
 // heldMessage explains a held session in one sentence: why input does nothing
-// and how to get out.
+// and how to get out. It names the prefix command, not Ctrl-\: that key reaches
+// the child now, and a hint for the wrong key is worse than none.
 func heldMessage(exitCode *int) string {
 	if exitCode != nil {
-		return fmt.Sprintf("session is held: the child exited with %d; press ctrl-\\ to detach or run remu kill", *exitCode)
+		return fmt.Sprintf("session is held: the child exited with %d; detach with the prefix key (default Ctrl-G d) or run remu kill", *exitCode)
 	}
-	return "session is held: the child has exited; press ctrl-\\ to detach or run remu kill"
+	return "session is held: the child has exited; detach with the prefix key (default Ctrl-G d) or run remu kill"
 }
 
 func (rt *runtime) handleResize(msg protocol.ResizeMessage) error {

@@ -18,6 +18,7 @@ func newNewCmd() *cobra.Command {
 	var noPrompt bool
 	var record bool
 	var recordMax int64
+	var classicKeys bool
 
 	cmd := &cobra.Command{
 		Use:   "new <session> [cmd...]",
@@ -28,6 +29,10 @@ func newNewCmd() *cobra.Command {
 			command := childCommand(args[1:])
 			rows, cols := startupSize(0, 0)
 			history, err := historyLines()
+			if err != nil {
+				return err
+			}
+			prefix, err := attachPrefix()
 			if err != nil {
 				return err
 			}
@@ -64,6 +69,8 @@ func newNewCmd() *cobra.Command {
 				ClientID:    chooseClientID(clientID),
 				WantControl: !viewer,
 				Force:       force,
+				Prefix:      prefix,
+				ClassicKeys: classicKeys,
 			})
 		},
 	}
@@ -74,6 +81,7 @@ func newNewCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&record, "record", false, "record the terminal stream to disk (opt-in; the stream holds everything typed)")
 	cmd.Flags().Int64Var(&recordMax, "record-max", defaultRecordMax, "with --record: stop after this many bytes (0 records everything)")
 	cmd.Flags().BoolVar(&noPrompt, "no-prompt", false, "disable automatic prompt marker injection")
+	cmd.Flags().BoolVar(&classicKeys, "classic-keys", false, "also read Ctrl-\\ detach, Ctrl-] take control, Ctrl-/ release")
 	cmd.Flags().SetInterspersed(false)
 	return cmd
 }

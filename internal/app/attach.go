@@ -16,6 +16,7 @@ func newAttachCmd() *cobra.Command {
 	var force bool
 	var viewer bool
 	var clientID string
+	var classicKeys bool
 
 	cmd := &cobra.Command{
 		Use:   "attach <session>",
@@ -23,6 +24,10 @@ func newAttachCmd() *cobra.Command {
 		Args:  requireSessionArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			sessionName := args[0]
+			prefix, err := attachPrefix()
+			if err != nil {
+				return err
+			}
 			paths, err := session.ResolvePaths(sessionName)
 			if err != nil {
 				return err
@@ -33,6 +38,8 @@ func newAttachCmd() *cobra.Command {
 					ClientID:    chooseClientID(clientID),
 					WantControl: !viewer,
 					Force:       force,
+					Prefix:      prefix,
+					ClassicKeys: classicKeys,
 				})
 			}
 
@@ -91,12 +98,15 @@ func newAttachCmd() *cobra.Command {
 				ClientID:    chooseClientID(clientID),
 				WantControl: !viewer,
 				Force:       force,
+				Prefix:      prefix,
+				ClassicKeys: classicKeys,
 			})
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "steal control if another controller is present")
 	cmd.Flags().BoolVar(&viewer, "viewer", false, "attach as viewer")
 	cmd.Flags().StringVar(&clientID, "client-id", "", "explicit client id")
+	cmd.Flags().BoolVar(&classicKeys, "classic-keys", false, "also read Ctrl-\\ detach, Ctrl-] take control, Ctrl-/ release")
 	return cmd
 }
 

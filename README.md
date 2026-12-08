@@ -305,10 +305,15 @@ mark lives in remu's own layer:
 
 ## Attached controls
 
-- `Ctrl-G c` force-take control
-- `Ctrl-G r` release control
-- `Ctrl-G d` detach
-- fallback: `Ctrl-\` detach, `Ctrl-]` take control, `Ctrl-/` release control
+- the prefix key is `Ctrl-G`; `REMU_PREFIX` moves it (`C-a`, `C-b`, ...). It is
+  always one Ctrl letter - a printable key as prefix would make typing unsafe
+- `Ctrl-G c` take control, `Ctrl-G r` release control, `Ctrl-G d` detach
+- `Ctrl-\`, `Ctrl-]` and `Ctrl-/` reach the child, because programs need them:
+  Ctrl-\ sends SIGQUIT, Ctrl-] is vim's tag jump, Ctrl-/ is undo in some editors
+- `--classic-keys` on `attach` or `new` brings the old single-key bindings back
+  (Ctrl-\ detach, Ctrl-] take control, Ctrl-/ release), for muscle memory
+- `remu detach <session>` detaches an attached client from outside, which works
+  even when no prefix is at hand
 
 In the normal two-party case `control` promotes the sole viewer, and `release`
 works without client ids. If a viewer takes control temporarily, a later

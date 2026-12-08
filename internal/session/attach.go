@@ -17,21 +17,32 @@ import (
 	"github.com/gurucoyote/remu/internal/protocol"
 )
 
-const (
-	prefixKey  = 0x07 // Ctrl-G
-	detachKey  = 0x1c // Ctrl-\
-	acquireKey = 0x1d // Ctrl-]
-	releaseKey = 0x1f // Ctrl-/
-)
-
 type AttachOptions struct {
 	Session     string
 	ClientID    string
 	WantControl bool
 	Force       bool
+	// Prefix starts a remu command; zero means DefaultPrefix (Ctrl-G).
+	Prefix byte
+	// ClassicKeys restores the single-key bindings Ctrl-\, Ctrl-] and Ctrl-/,
+	// which the child otherwise receives.
+	ClassicKeys bool
+	// Stdin and Stdout default to the process's own streams. Tests pass a PTY
+	// here, so attach can be driven without the real terminal.
+	Stdin  *os.File
+	Stdout io.Writer
 }
 
 func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) error {
+	stdin := opts.Stdin
+	if stdin == nil {
+		stdin = os.Stdin
+	}
+	stdout := opts.Stdout
+	if stdout == nil {
+		stdout = os.Stdout
+	}
+
 	conn, err := DialControl(paths.SocketPath)
 	if err != nil {
 		return err
@@ -122,9 +133,16 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 	}
 
 	setRole(resp.Role)
+	prefix := opts.Prefix
+	if prefix == 0 {
+		prefix = DefaultPrefix
+	}
+	prefixName := PrefixName(prefix)
 	fmt.Fprintf(os.Stderr, "attached to %s as %s (client %s)\n", opts.Session, resp.Role, opts.ClientID)
-	fmt.Fprintln(os.Stderr, "controls: Ctrl-G c take control, Ctrl-G r release, Ctrl-G d detach")
-	fmt.Fprintln(os.Stderr, "fallback controls: Ctrl-\\ detach, Ctrl-] take control, Ctrl-/ release control")
+	fmt.Fprintf(os.Stderr, "%s c take control, %s r release, %s d detach (REMU_PREFIX changes the prefix)\n", prefixName, prefixName, prefixName)
+	if opts.ClassicKeys {
+		fmt.Fprintln(os.Stderr, "classic keys on: Ctrl-\\ detach, Ctrl-] take control, Ctrl-/ release control")
+	}
 	if resp.Message != "" {
 		fmt.Fprintf(os.Stderr, "remu: %s\n", resp.Message)
 	}
@@ -132,12 +150,12 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 	// Leave the shared screen as we found it: the alternative screen restored,
 	// the cursor visible again, whatever the child was doing.
 	defer func() {
-		_, _ = os.Stdout.Write([]byte("\x1b[?1049l\x1b[?25h"))
+		_, _ = stdout.Write([]byte("\x1b[?1049l\x1b[?25h"))
 	}()
 
-	oldState, err := term.MakeRaw(int(os.Stdin.Fd()))
+	oldState, err := term.MakeRaw(int(stdin.Fd()))
 	if err == nil {
-		defer term.Restore(int(os.Stdin.Fd()), oldState)
+		defer term.Restore(int(stdin.Fd()), oldState)
 	}
 
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
@@ -158,7 +176,7 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 
 	go func() {
 		buf := make([]byte, 4096)
-		prefixPending := false
+		filter := newKeyFilter(prefix, opts.ClassicKeys)
 		flushInput := func(payload []byte) {
 			if len(payload) == 0 {
 				return
@@ -200,57 +218,22 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 		}
 
 		for {
-			n, err := os.Stdin.Read(buf)
+			n, err := stdin.Read(buf)
 			if n > 0 {
-				payload := append([]byte(nil), buf[:n]...)
-				normal := make([]byte, 0, len(payload))
-				for _, b := range payload {
-					if prefixPending {
-						prefixPending = false
-						switch b {
-						case 'c', 'C':
-							flushInput(normal)
-							normal = normal[:0]
-							handleAcquire()
-							continue
-						case 'r', 'R':
-							flushInput(normal)
-							normal = normal[:0]
-							handleRelease()
-							continue
-						case 'd', 'D':
-							flushInput(normal)
-							handleDetach()
-							return
-						default:
-							normal = append(normal, prefixKey, b)
-							continue
-						}
+				for _, step := range filter.Process(buf[:n]) {
+					if len(step.Input) > 0 {
+						flushInput(step.Input)
 					}
-					switch b {
-					case prefixKey:
-						prefixPending = true
-					case detachKey:
-						flushInput(normal)
+					switch step.Action {
+					case actionAcquire:
+						handleAcquire()
+					case actionRelease:
+						handleRelease()
+					case actionDetach:
 						handleDetach()
 						return
-					case acquireKey:
-						flushInput(normal)
-						normal = normal[:0]
-						handleAcquire()
-					case releaseKey:
-						flushInput(normal)
-						normal = normal[:0]
-						handleRelease()
-					default:
-						normal = append(normal, b)
 					}
 				}
-				if prefixPending && len(normal) > 0 {
-					flushInput(normal)
-					normal = normal[:0]
-				}
-				flushInput(normal)
 			}
 			if err != nil {
 				_ = conn.Close()
@@ -284,7 +267,7 @@ func AttachInteractive(ctx context.Context, paths Paths, opts AttachOptions) err
 			if err := json.Unmarshal(raw, &msg); err != nil {
 				return err
 			}
-			if _, err := os.Stdout.Write(msg.Payload); err != nil {
+			if _, err := stdout.Write(msg.Payload); err != nil {
 				return err
 			}
 		case protocol.MessageStatusResp:
