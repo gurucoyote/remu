@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -19,11 +20,18 @@ func newScreenCmd() *cobra.Command {
 	var asAttrs bool
 	var watch bool
 	var watchInterval time.Duration
+	var history int
+	var fromLine int
 
 	cmd := &cobra.Command{
 		Use:   "screen [session]",
 		Short: "Show the current rendered screen snapshot",
 		Long: "Plain output is the screen text, unchanged.\n\n" +
+			"--history N prints up to N lines that scrolled off the top above the\n" +
+			"screen, oldest first, followed by the screen itself; --from-line M starts\n" +
+			"at retained line M instead (1 is the oldest line the session still has).\n" +
+			"REMU_HISTORY sets how many lines a session keeps (default 1000, 0 keeps\n" +
+			"none).\n\n" +
 			"--json prints the versioned schema from planning/screen-json-v1.md:\n" +
 			"size, cursor, alternate flag, text and spans with fg, bg, bold, reverse\n" +
 			"and underline.\n" +
@@ -33,6 +41,21 @@ func newScreenCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if asJSON && asAttrs {
 				return usageError("--json and --attrs cannot be combined")
+			}
+			if history < 0 {
+				return usageError("--history needs a non-negative line count")
+			}
+			if fromLine < 1 && cmd.Flags().Changed("from-line") {
+				return usageError("--from-line needs a line number of 1 or more")
+			}
+			if history > 0 && fromLine > 0 {
+				return usageError("--history and --from-line cannot be combined")
+			}
+			if (history > 0 || fromLine > 0) && (asJSON || asAttrs) {
+				return usageError("--history and --from-line print plain text and cannot be combined with --json or --attrs")
+			}
+			if (history > 0 || fromLine > 0) && watch {
+				return usageError("--history and --from-line cannot be combined with --watch")
 			}
 			sessionName, err := resolveSessionArg(args)
 			if err != nil {
@@ -61,11 +84,25 @@ func newScreenCmd() *cobra.Command {
 				return err
 			}
 
-			snapshot, err := loadScreenSnapshot(paths, sessionName)
+			wanted := history
+			ring, err := historyLines()
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprint(cmd.OutOrStdout(), snapshot.Text)
+			if fromLine > 0 {
+				// The absolute line needs everything the session kept; the
+				// answer is trimmed to the requested start below.
+				wanted = ring
+			}
+			snapshot, historyText, err := loadScreenWithHistory(paths, sessionName, wanted)
+			if err != nil {
+				return err
+			}
+			if history == 0 && fromLine == 0 {
+				_, err = fmt.Fprint(cmd.OutOrStdout(), snapshot.Text)
+				return err
+			}
+			_, err = fmt.Fprint(cmd.OutOrStdout(), renderScreenRange(snapshot, historyText, fromLine))
 			return err
 		},
 	}
@@ -73,7 +110,26 @@ func newScreenCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&asAttrs, "attrs", false, "print one line per row with attribute runs")
 	cmd.Flags().BoolVar(&watch, "watch", false, "watch the screen snapshot for changes")
 	cmd.Flags().DurationVar(&watchInterval, "watch-interval", 250*time.Millisecond, "poll interval for --watch")
+	cmd.Flags().IntVar(&history, "history", 0, "lines above the screen to include (scrolled-off text)")
+	cmd.Flags().IntVar(&fromLine, "from-line", 0, "start at retained line M, oldest line is 1")
 	return cmd
+}
+
+// renderScreenRange joins the scrolled-off lines and the screen into one text,
+// optionally starting at retained line fromLine (1-based).
+func renderScreenRange(snapshot protocol.ScreenSnapshot, historyText []string, fromLine int) string {
+	lines := make([]string, 0, len(historyText)+snapshot.Rows)
+	lines = append(lines, historyText...)
+	if snapshot.Text != "" {
+		lines = append(lines, strings.Split(snapshot.Text, "\n")...)
+	}
+	if fromLine > 0 {
+		if fromLine > len(lines) {
+			return ""
+		}
+		lines = lines[fromLine-1:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 // requireRecording explains a stopped session without a stream, instead of
@@ -99,7 +155,11 @@ func loadScreenSnapshot(paths session.Paths, sessionName string) (protocol.Scree
 	if err := requireRecording(paths, sessionName); err != nil {
 		return protocol.ScreenSnapshot{}, err
 	}
-	snapshot, err := termstate.SnapshotFromEvents(paths.RecordPath, paths.EventsPath, meta.Rows, meta.Cols)
+	ring, err := historyLines()
+	if err != nil {
+		return protocol.ScreenSnapshot{}, err
+	}
+	snapshot, err := termstate.SnapshotFromEventsWithHistory(paths.RecordPath, paths.EventsPath, meta.Rows, meta.Cols, ring)
 	if err != nil {
 		return protocol.ScreenSnapshot{}, err
 	}
@@ -112,6 +172,48 @@ func loadScreenSnapshot(paths session.Paths, sessionName string) (protocol.Scree
 		Text:      snapshot.Text,
 		UpdatedAt: snapshot.UpdatedAt,
 	}, nil
+}
+
+// loadScreenWithHistory is the screen plus scrolled-off lines above it, from a
+// running session or from the recording of a stopped one. A count of zero asks
+// for the screen alone.
+func loadScreenWithHistory(paths session.Paths, sessionName string, count int) (protocol.ScreenSnapshot, []string, error) {
+	if count <= 0 {
+		snapshot, err := loadScreenSnapshot(paths, sessionName)
+		return snapshot, nil, err
+	}
+	if state, err := session.QueryStatus(paths, sessionName); err == nil && state.Running {
+		return session.QueryScreenWithHistory(paths, sessionName, count)
+	}
+
+	meta, err := session.ReadMetadata(paths.MetaPath)
+	if err != nil {
+		return protocol.ScreenSnapshot{}, nil, fmt.Errorf("%w: %s (no metadata at %s, socket %s)", session.ErrSessionNotRunning, sessionName, paths.MetaPath, paths.SocketPath)
+	}
+	if err := requireRecording(paths, sessionName); err != nil {
+		return protocol.ScreenSnapshot{}, nil, err
+	}
+	ring, err := historyLines()
+	if err != nil {
+		return protocol.ScreenSnapshot{}, nil, err
+	}
+	snapshot, err := termstate.SnapshotFromEventsWithHistory(paths.RecordPath, paths.EventsPath, meta.Rows, meta.Cols, ring)
+	if err != nil {
+		return protocol.ScreenSnapshot{}, nil, err
+	}
+	historyText, err := termstate.HistoryFromEvents(paths.RecordPath, paths.EventsPath, meta.Rows, meta.Cols, ring, count)
+	if err != nil {
+		return protocol.ScreenSnapshot{}, nil, err
+	}
+	return protocol.ScreenSnapshot{
+		Rows:      snapshot.Rows,
+		Cols:      snapshot.Cols,
+		CursorRow: snapshot.CursorRow,
+		CursorCol: snapshot.CursorCol,
+		Alternate: snapshot.Alternate,
+		Text:      snapshot.Text,
+		UpdatedAt: snapshot.UpdatedAt,
+	}, historyText, nil
 }
 
 // loadStyledScreen is the same screen, with the attribute spans of the schema.

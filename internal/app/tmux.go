@@ -4,11 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/gurucoyote/remu/internal/session"
+	"github.com/gurucoyote/remu/internal/termstate"
 )
 
 // tmuxAnswers maps remu's exit codes onto the two a tmux user expects: 0 for
@@ -145,12 +147,17 @@ func ctrlLetter(key string) (byte, bool) {
 
 func newTmuxCapturePaneCmd() *cobra.Command {
 	var target string
+	var start string
 
 	cmd := &cobra.Command{
-		Use:   "capture-pane [-t session]",
+		Use:   "capture-pane [-t session] [-S start]",
 		Short: "Print the current screen",
 		Long: "Prints the rendered screen as text, the same text `remu screen` prints.\n" +
-			"The -p flag is accepted for familiarity and changes nothing.",
+			"The -p flag is accepted for familiarity and changes nothing.\n\n" +
+			"-S takes tmux' spelling: a negative number includes that many lines\n" +
+			"scrolled off above the screen (-S -100, or -S - for everything the\n" +
+			"session kept), 0 is the screen alone, and a positive number starts at\n" +
+			"that retained line. How much is kept comes from REMU_HISTORY.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name, err := tmuxTarget(target, args)
 			if err != nil {
@@ -160,17 +167,66 @@ func newTmuxCapturePaneCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			snapshot, err := loadScreenSnapshot(paths, name)
+			history, fromLine, err := tmuxCaptureStart(start)
+			if err != nil {
+				return err
+			}
+			if history == 0 && fromLine == 0 {
+				snapshot, err := loadScreenSnapshot(paths, name)
+				if err != nil {
+					return tmuxExitCode(err)
+				}
+				_, err = fmt.Fprint(cmd.OutOrStdout(), snapshot.Text)
+				return err
+			}
+			snapshot, historyText, err := loadScreenWithHistory(paths, name, history)
 			if err != nil {
 				return tmuxExitCode(err)
 			}
-			_, err = fmt.Fprint(cmd.OutOrStdout(), snapshot.Text)
+			_, err = fmt.Fprint(cmd.OutOrStdout(), renderScreenRange(snapshot, historyText, fromLine))
 			return err
 		},
 	}
 	cmd.Flags().StringVarP(&target, "target", "t", "", "session name")
 	cmd.Flags().BoolP("print", "p", false, "print the screen (the default here)")
+	cmd.Flags().StringVarP(&start, "start", "S", "", "first line to capture: -N lines back, - for all history, or a retained line")
 	return cmd
+}
+
+// tmuxCaptureStart translates tmux' -S value into a history count and an
+// optional absolute start line. tmux spells as many answers as its buffer has;
+// remu only knows the ring size, so "-" asks for everything it kept.
+func tmuxCaptureStart(value string) (history int, fromLine int, err error) {
+	switch {
+	case value == "":
+		return 0, 0, nil
+	case value == "-":
+		ring, err := historyLines()
+		if err != nil {
+			return 0, 0, err
+		}
+		return ring, 0, nil
+	}
+	n, convErr := strconv.Atoi(value)
+	if convErr != nil {
+		return 0, 0, usageError("-S takes a line number or -, got %q", value)
+	}
+	switch {
+	case n < 0:
+		return -n, 0, nil
+	case n == 0:
+		return 0, 0, nil
+	default:
+		return historyLinesOrZero(), n, nil
+	}
+}
+
+func historyLinesOrZero() int {
+	ring, err := historyLines()
+	if err != nil {
+		return termstate.DefaultHistoryLines
+	}
+	return ring
 }
 
 func newTmuxHasSessionCmd() *cobra.Command {

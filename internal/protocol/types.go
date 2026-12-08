@@ -148,6 +148,9 @@ type RecordResponse struct {
 type ScreenRequest struct {
 	Type    MessageType `json:"type"`
 	Session string      `json:"session"`
+	// History asks for that many scrolled-off lines above the visible screen.
+	// Zero asks for the screen alone, which is what every older client did.
+	History int `json:"history,omitempty"`
 }
 
 type ScreenSnapshot struct {
@@ -165,6 +168,9 @@ type ScreenResponse struct {
 	OK       bool           `json:"ok"`
 	Message  string         `json:"message,omitempty"`
 	Snapshot ScreenSnapshot `json:"snapshot"`
+	// History is the scrolled-off text above the screen, oldest first. It is
+	// only filled when the request asked for it.
+	History []string `json:"history,omitempty"`
 }
 
 // StyledRequest asks for the screen with per-span attributes.

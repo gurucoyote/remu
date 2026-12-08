@@ -25,6 +25,10 @@ import (
 // ErrTimeout is returned by WaitText when the text did not appear in time.
 var ErrTimeout = errors.New("remu: text did not appear in time")
 
+// DefaultHistoryLines is the scrollback size the CLI keeps (REMU_HISTORY
+// unset). Library callers set Config.HistoryLines explicitly.
+const DefaultHistoryLines = 1000
+
 // Config describes one session to start.
 type Config struct {
 	// Name identifies the session in the cache tree; it follows the same rules
@@ -40,6 +44,10 @@ type Config struct {
 	// Record turns the durable recording on. It is off by default: the stream
 	// holds everything typed, passwords included.
 	Record bool
+	// HistoryLines is how many lines scrolled off the top the screen model
+	// keeps for reading. Zero keeps none; DefaultHistoryLines is what the CLI
+	// uses when REMU_HISTORY is unset.
+	HistoryLines int
 	// CacheHome names the directory below which sessions live. Empty means
 	// REMU_CACHE_HOME, then the user cache dir.
 	CacheHome string
@@ -112,6 +120,7 @@ func Start(cfg Config) (*Session, error) {
 			NoPrompt:       true,
 			RecordMaxBytes: cfg.RecordMaxBytes,
 			Record:         cfg.Record,
+			HistoryLines:   cfg.HistoryLines,
 		})
 	}()
 	if err := session.WaitForControlSocket(paths.SocketPath, startedAt, 5*time.Second); err != nil {

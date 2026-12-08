@@ -13,6 +13,7 @@ func newDaemonCmd() *cobra.Command {
 	var recordMax int64
 	var rows int
 	var cols int
+	var history int
 
 	cmd := &cobra.Command{
 		Use:    "daemon <session> [cmd...]",
@@ -30,6 +31,7 @@ func newDaemonCmd() *cobra.Command {
 				SocketPath:     session.SocketOverride(),
 				RecordMaxBytes: recordMax,
 				Record:         record,
+				HistoryLines:   history,
 			})
 		},
 	}
@@ -39,5 +41,6 @@ func newDaemonCmd() *cobra.Command {
 	cmd.Flags().IntVar(&cols, "cols", 0, "initial terminal cols")
 	cmd.Flags().BoolVar(&record, "record", false, "record the terminal stream to disk")
 	cmd.Flags().Int64Var(&recordMax, "record-max", defaultRecordMax, "with --record: stop after this many bytes (0 records everything)")
+	cmd.Flags().IntVar(&history, "history", 0, "lines of scrollback the screen model keeps (0 keeps none)")
 	return cmd
 }

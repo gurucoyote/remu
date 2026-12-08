@@ -128,28 +128,36 @@ func SetRecording(paths Paths, sessionName string, on bool) (protocol.RecordResp
 
 // QueryScreen asks a running session for its rendered screen.
 func QueryScreen(paths Paths, sessionName string) (protocol.ScreenSnapshot, error) {
+	snapshot, _, err := QueryScreenWithHistory(paths, sessionName, 0)
+	return snapshot, err
+}
+
+// QueryScreenWithHistory asks for the screen plus up to history scrolled-off
+// lines above it.
+func QueryScreenWithHistory(paths Paths, sessionName string, history int) (protocol.ScreenSnapshot, []string, error) {
 	conn, err := DialControl(paths.SocketPath)
 	if err != nil {
-		return protocol.ScreenSnapshot{}, err
+		return protocol.ScreenSnapshot{}, nil, err
 	}
 	defer conn.Close()
 	if err := conn.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
-		return protocol.ScreenSnapshot{}, err
+		return protocol.ScreenSnapshot{}, nil, err
 	}
 	if err := SendJSON(conn, protocol.ScreenRequest{
 		Type:    protocol.MessageScreenReq,
 		Session: sessionName,
+		History: history,
 	}); err != nil {
-		return protocol.ScreenSnapshot{}, err
+		return protocol.ScreenSnapshot{}, nil, err
 	}
 	resp, err := ReadJSON[protocol.ScreenResponse](conn)
 	if err != nil {
-		return protocol.ScreenSnapshot{}, err
+		return protocol.ScreenSnapshot{}, nil, err
 	}
 	if !resp.OK {
-		return protocol.ScreenSnapshot{}, fmt.Errorf("%s", resp.Message)
+		return protocol.ScreenSnapshot{}, nil, fmt.Errorf("%s", resp.Message)
 	}
-	return resp.Snapshot, nil
+	return resp.Snapshot, resp.History, nil
 }
 
 // QueryStyled asks a running session for the screen with attributes.

@@ -25,6 +25,10 @@ func newStartCmd() *cobra.Command {
 		Args: requireSessionArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			rows, cols := startupSize(0, 0)
+			history, err := historyLines()
+			if err != nil {
+				return err
+			}
 			paths, err := session.ResolvePaths(args[0])
 			if err != nil {
 				return err
@@ -47,6 +51,7 @@ func newStartCmd() *cobra.Command {
 				Hold:           hold,
 				SocketPath:     session.SocketOverride(),
 				RecordMaxBytes: recordMax,
+				HistoryLines:   history,
 				// An explicit --record-max is a request to record; --record is
 				// the plain way to say it. Without either, nothing is written.
 				Record: record || cmd.Flags().Changed("record-max"),

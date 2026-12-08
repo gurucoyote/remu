@@ -1,6 +1,7 @@
 package termstate
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -122,5 +123,62 @@ func TestModelTracksBusyboxViStartupTrace(t *testing.T) {
 	}
 	if !strings.Contains(snapshot.Text, "- /tmp/vitrace.txt 1/2 50%") {
 		t.Fatalf("snapshot %q missing status line", snapshot.Text)
+	}
+}
+
+func TestHistoryKeepsLinesAboveTheScreen(t *testing.T) {
+	model := NewWithHistory(5, 20, 100)
+	var trace strings.Builder
+	for i := 1; i <= 12; i++ {
+		fmt.Fprintf(&trace, "line%02d\r\n", i)
+	}
+	model.Feed([]byte(trace.String()))
+
+	snapshot := model.Snapshot()
+	if !strings.Contains(snapshot.Text, "line09") {
+		t.Fatalf("snapshot %q missing the top visible line", snapshot.Text)
+	}
+	if strings.Contains(snapshot.Text, "line08") {
+		t.Fatalf("snapshot %q still holds a scrolled-off line", snapshot.Text)
+	}
+	if got := model.HistoryCount(); got != 8 {
+		t.Fatalf("history count = %d, want 8", got)
+	}
+	all := model.History(100)
+	if len(all) != 8 {
+		t.Fatalf("history length = %d, want 8 (%q)", len(all), all)
+	}
+	if all[0] != "line01" || all[7] != "line08" {
+		t.Fatalf("history = %q, want line01..line08", all)
+	}
+	if last := model.History(2); len(last) != 2 || last[0] != "line07" || last[1] != "line08" {
+		t.Fatalf("last 2 = %q, want line07 and line08", last)
+	}
+	if none := model.History(0); none != nil {
+		t.Fatalf("history(0) = %q, want nil", none)
+	}
+}
+
+func TestHistoryWithoutStorageKeepsNothing(t *testing.T) {
+	model := NewWithHistory(3, 20, 0)
+	model.Feed([]byte("a\r\nb\r\nc\r\nd\r\ne\r\n"))
+	if got := model.HistoryCount(); got != 0 {
+		t.Fatalf("history count = %d, want 0", got)
+	}
+	if got := model.History(10); got != nil {
+		t.Fatalf("history = %q, want nil", got)
+	}
+}
+
+func TestHistoryRingDropsOldestLines(t *testing.T) {
+	model := NewWithHistory(2, 20, 3)
+	model.Feed([]byte("1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n"))
+	if got := model.HistoryCount(); got != 3 {
+		t.Fatalf("history count = %d, want 3", got)
+	}
+	want := []string{"4", "5", "6"}
+	got := model.History(3)
+	if len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Fatalf("history = %q, want %q", got, want)
 	}
 }

@@ -252,7 +252,7 @@ remu command with the same meaning.
 | tmux | remu | notes |
 | --- | --- | --- |
 | `send-keys -t s key...` | `remu tmux send-keys -t s key...` | keys are literal and no Enter is appended; `Enter`, `Tab`, `Space`, `Escape`, `BSpace` and `C-a`..`C-z` are translated |
-| `capture-pane -t s -p` | `remu tmux capture-pane -t s` | exactly the text `remu screen` prints |
+| `capture-pane -t s -p` | `remu tmux capture-pane -t s` | exactly the text `remu screen` prints; `-S -N` includes N scrolled-off lines, `-S -` everything the session kept |
 | `has-session -t s` | `remu tmux has-session -t s` | 0 while running, 1 otherwise |
 | `kill-session -t s` | `remu tmux kill-session -t s` | same as `remu kill`, without the confirmation line |
 | `wait-for channel` | `remu tmux wait-for -t s --text X`, `--idle D`, `--exit` | tmux waits on named channels; remu waits on the screen, on quiet output or on the child |
@@ -342,6 +342,11 @@ works without client ids. If a viewer takes control temporarily, a later
 - `screen <session>` shows the rendered text of a running session, and rebuilds
   a stopped one from the event file at the geometry that was in force for each
   stretch; recordings that predate the event file fall back to `stream.rec`
+- the screen model keeps lines that scrolled off the top: `REMU_HISTORY` sets
+  how many (default 1000, `0` keeps none, so `screen` shows only the visible
+  screen again). `screen --history N` prints up to N of those lines above the
+  screen, `--from-line M` starts at retained line M; `remu tmux capture-pane
+  -S -N` and `-S -` are the tmux spelling of the same read
 - `status` and `session.json` carry `exit_code` once the child has ended
 - `start --hold` keeps the session after the child exits: `status` says `held`,
   the screen stays readable through the daemon, input is refused with the exit

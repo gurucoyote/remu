@@ -45,6 +45,10 @@ type Config struct {
 	// the stream holds everything typed, passwords included, and a shared
 	// session is no place for a transcript nobody asked for.
 	Record bool
+	// HistoryLines is how many lines scrolled off the top the screen model
+	// keeps for reading. Zero keeps none; the CLI resolves REMU_HISTORY and
+	// passes the value, so the default lives where the user can see it.
+	HistoryLines int
 }
 
 type clientConn struct {
@@ -111,7 +115,7 @@ func RunDaemon(cfg Config) error {
 		clients:     map[string]*clientConn{},
 		recordCh:    make(chan []byte, recordQueueSize),
 		recordDone:  make(chan struct{}),
-		term:        termstate.New(rows, cols),
+		term:        termstate.NewWithHistory(rows, cols, cfg.HistoryLines),
 		recordLimit: cfg.RecordMaxBytes,
 	}
 	// The state carries the switch the PTY reader and status read; the file
@@ -538,7 +542,7 @@ func (rt *runtime) handleConn(conn net.Conn) {
 			_ = sessionError(conn, "invalid screen request")
 			return
 		}
-		_ = rt.handleScreenConn(conn)
+		_ = rt.handleScreenConn(conn, req)
 	case protocol.MessageStyledReq:
 		var req protocol.StyledRequest
 		if err := json.Unmarshal(raw, &req); err != nil {
@@ -823,10 +827,10 @@ func (rt *runtime) markInput(from string, n int) {
 	_ = rt.writeMetadata()
 }
 
-func (rt *runtime) handleScreenConn(conn net.Conn) error {
+func (rt *runtime) handleScreenConn(conn net.Conn, req protocol.ScreenRequest) error {
 	defer conn.Close()
 	snapshot := rt.term.Snapshot()
-	return json.NewEncoder(conn).Encode(protocol.ScreenResponse{
+	resp := protocol.ScreenResponse{
 		Type: protocol.MessageScreenResp,
 		OK:   true,
 		Snapshot: protocol.ScreenSnapshot{
@@ -838,7 +842,11 @@ func (rt *runtime) handleScreenConn(conn net.Conn) error {
 			Text:      snapshot.Text,
 			UpdatedAt: snapshot.UpdatedAt,
 		},
-	})
+	}
+	if req.History > 0 {
+		resp.History = rt.term.History(req.History)
+	}
+	return json.NewEncoder(conn).Encode(resp)
 }
 
 func (rt *runtime) handleStyledConn(conn net.Conn) error {
@@ -1547,6 +1555,10 @@ func daemonArgs(cfg Config) []string {
 		args = append(args, "--record")
 	}
 	args = append(args, "--record-max", strconv.FormatInt(cfg.RecordMaxBytes, 10))
+	// Always pass the ring size, even when it is zero: a daemon that is not
+	// told keeps no history, and a condition "> 0" would let the documented
+	// zero mean the opposite.
+	args = append(args, "--history", strconv.Itoa(cfg.HistoryLines))
 	return args
 }
 

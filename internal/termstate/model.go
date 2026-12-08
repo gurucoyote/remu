@@ -18,6 +18,10 @@ import (
 const (
 	DefaultRows = 24
 	DefaultCols = 80
+	// DefaultHistoryLines is how many lines scrolled off the top are kept for
+	// reading. A session started with REMU_HISTORY=0 keeps none, which is the
+	// behaviour before history existed.
+	DefaultHistoryLines = 1000
 )
 
 type Snapshot struct {
@@ -36,6 +40,8 @@ type engine interface {
 	Snapshot() Snapshot
 	Styled() StyledSnapshot
 	SetResponseWriter(w io.Writer)
+	HistoryCount() int
+	HistoryLines(lastN int) []string
 }
 
 type Model struct {
@@ -45,14 +51,26 @@ type Model struct {
 }
 
 func New(rows, cols int) *Model {
+	return NewWithHistory(rows, cols, DefaultHistoryLines)
+}
+
+// NewWithHistory builds a model that keeps up to historyLines lines above the
+// visible screen. Zero keeps none; the screen model then only knows what is
+// visible, as it did before history existed.
+func NewWithHistory(rows, cols, historyLines int) *Model {
 	rows, cols = normalizeSize(rows, cols)
 	return &Model{
-		engine: newHeadlessEngine(rows, cols),
+		engine: newHeadlessEngine(rows, cols, historyLines),
 	}
 }
 
 func SnapshotRecord(path string, rows, cols int) (Snapshot, error) {
-	model := New(rows, cols)
+	return SnapshotRecordWithHistory(path, rows, cols, DefaultHistoryLines)
+}
+
+// SnapshotRecordWithHistory renders a raw stream at a chosen history size.
+func SnapshotRecordWithHistory(path string, rows, cols, historyLines int) (Snapshot, error) {
+	model := NewWithHistory(rows, cols, historyLines)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -76,6 +94,13 @@ type Segment struct {
 // ReconstructSegments replays the event file and returns one snapshot per
 // geometry stretch. Without a leading resize event the fallback size is used.
 func ReconstructSegments(events []stream.RecordEvent, fallbackRows, fallbackCols int) []Segment {
+	return ReconstructSegmentsWithHistory(events, fallbackRows, fallbackCols, DefaultHistoryLines)
+}
+
+// ReconstructSegmentsWithHistory is the same reconstruction at a chosen
+// history size, so a reader with REMU_HISTORY=0 sees the same screens the live
+// model would have shown.
+func ReconstructSegmentsWithHistory(events []stream.RecordEvent, fallbackRows, fallbackCols, historyLines int) []Segment {
 	rows, cols := fallbackRows, fallbackCols
 	for _, ev := range events {
 		if ev.Type == stream.EventResize && ev.Rows > 0 && ev.Cols > 0 {
@@ -84,7 +109,7 @@ func ReconstructSegments(events []stream.RecordEvent, fallbackRows, fallbackCols
 		}
 	}
 
-	model := New(rows, cols)
+	model := NewWithHistory(rows, cols, historyLines)
 	var segments []Segment
 	for _, ev := range events {
 		switch ev.Type {
@@ -116,15 +141,55 @@ func ReconstructSegments(events []stream.RecordEvent, fallbackRows, fallbackCols
 // the event file. It falls back to the raw stream for recordings that predate
 // the event file.
 func SnapshotFromEvents(recordPath, eventsPath string, rows, cols int) (Snapshot, error) {
+	return SnapshotFromEventsWithHistory(recordPath, eventsPath, rows, cols, DefaultHistoryLines)
+}
+
+// SnapshotFromEventsWithHistory is SnapshotFromEvents at a chosen history size.
+func SnapshotFromEventsWithHistory(recordPath, eventsPath string, rows, cols, historyLines int) (Snapshot, error) {
 	events, err := stream.ReadEventsWithOutput(eventsPath, recordPath)
 	if err != nil {
 		return Snapshot{}, err
 	}
 	if len(events) == 0 {
-		return SnapshotRecord(recordPath, rows, cols)
+		return SnapshotRecordWithHistory(recordPath, rows, cols, historyLines)
 	}
-	segments := ReconstructSegments(events, rows, cols)
+	segments := ReconstructSegmentsWithHistory(events, rows, cols, historyLines)
 	return segments[len(segments)-1].Snapshot, nil
+}
+
+// HistoryFromEvents rebuilds the scrolled-off lines of a stopped session from
+// the event file, or from the raw stream when no events exist.
+func HistoryFromEvents(recordPath, eventsPath string, rows, cols, historyLines, lastN int) ([]string, error) {
+	events, err := stream.ReadEventsWithOutput(eventsPath, recordPath)
+	if err != nil {
+		return nil, err
+	}
+	var model *Model
+	if len(events) == 0 {
+		model = NewWithHistory(rows, cols, historyLines)
+		data, err := os.ReadFile(recordPath)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil, nil
+			}
+			return nil, err
+		}
+		model.Feed(data)
+		return model.History(lastN), nil
+	}
+	startRows, startCols := initialGeometry(events, rows, cols)
+	model = NewWithHistory(startRows, startCols, historyLines)
+	for _, ev := range events {
+		switch ev.Type {
+		case stream.EventResize:
+			if ev.Rows > 0 && ev.Cols > 0 {
+				model.Resize(ev.Rows, ev.Cols)
+			}
+		case stream.EventOutput:
+			model.Feed(ev.Payload)
+		}
+	}
+	return model.History(lastN), nil
 }
 
 // Span is a run of cells that share one style, as far as the sidecar models
@@ -202,6 +267,24 @@ func (m *Model) Snapshot() Snapshot {
 	return snapshot
 }
 
+// HistoryCount is the number of lines the model keeps above the visible screen.
+func (m *Model) HistoryCount() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.engine.HistoryCount()
+}
+
+// History returns up to lastN of the most recent scrolled-off lines, oldest
+// first. A lastN above what the model kept returns everything it has.
+func (m *Model) History(lastN int) []string {
+	if lastN <= 0 {
+		return nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.engine.HistoryLines(lastN)
+}
+
 func (m *Model) SetResponseWriter(w io.Writer) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -222,7 +305,7 @@ type headlessEngine struct {
 	term *headlessterm.Terminal
 }
 
-func newHeadlessEngine(rows, cols int) engine {
+func newHeadlessEngine(rows, cols, historyLines int) engine {
 	// Terminal queries have one owner: the session's query filter answers DA2 and
 	// OSC 10/11, and the screen model answers the cursor position. So the model
 	// must not answer DA2 or colours itself, but it must answer DSR: only the
@@ -236,17 +319,53 @@ func newHeadlessEngine(rows, cols int) engine {
 			// Keep OSC 10/11 replies explicit until they are proven against our tests.
 		},
 	}
+	opts := []headlessterm.Option{
+		headlessterm.WithSize(rows, cols),
+		headlessterm.WithPTYWriter(headlessterm.NoopPTYWriter{}),
+		headlessterm.WithMiddleware(mw),
+	}
+	if historyLines > 0 {
+		opts = append(opts, headlessterm.WithScrollback(headlessterm.NewMemoryScrollback(historyLines)))
+	}
 	return &headlessEngine{
-		term: headlessterm.New(
-			headlessterm.WithSize(rows, cols),
-			headlessterm.WithPTYWriter(headlessterm.NoopPTYWriter{}),
-			headlessterm.WithMiddleware(mw),
-		),
+		term: headlessterm.New(opts...),
 	}
 }
 
 func (e *headlessEngine) Feed(data []byte) {
 	_, _ = e.term.Write(data)
+}
+
+func (e *headlessEngine) HistoryCount() int {
+	return e.term.ScrollbackLen()
+}
+
+func (e *headlessEngine) HistoryLines(lastN int) []string {
+	total := e.term.ScrollbackLen()
+	if total == 0 {
+		return nil
+	}
+	if lastN > total {
+		lastN = total
+	}
+	lines := make([]string, 0, lastN)
+	for i := total - lastN; i < total; i++ {
+		lines = append(lines, cellsText(e.term.ScrollbackLine(i)))
+	}
+	return lines
+}
+
+// cellsText renders one scrolled-off line as text. The wide spacer cells of
+// double-width characters carry no character of their own.
+func cellsText(cells []headlessterm.Cell) string {
+	var buf strings.Builder
+	for _, cell := range cells {
+		if cell.Flags&headlessterm.CellFlagWideCharSpacer != 0 {
+			continue
+		}
+		buf.WriteRune(cell.Char)
+	}
+	return strings.TrimRight(buf.String(), " ")
 }
 
 func (e *headlessEngine) Resize(rows, cols int) {

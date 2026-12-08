@@ -118,6 +118,20 @@ func runRoot(t *testing.T, args ...string) (string, int) {
 
 func startSessionForAppTest(t *testing.T, name string) {
 	t.Helper()
+	startSessionConfigForAppTest(t, session.Config{
+		Name:     name,
+		Command:  []string{"/bin/sh"},
+		NoPrompt: true,
+		Rows:     10,
+		Cols:     40,
+	})
+}
+
+// startSessionConfigForAppTest starts a session in this process with a caller's
+// config, for tests that need a size or a history ring of their own.
+func startSessionConfigForAppTest(t *testing.T, cfg session.Config) {
+	t.Helper()
+	name := cfg.Name
 	paths, err := session.ResolvePaths(name)
 	if err != nil {
 		t.Fatalf("ResolvePaths: %v", err)
@@ -125,13 +139,7 @@ func startSessionForAppTest(t *testing.T, name string) {
 	startedAt := time.Now()
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- session.RunDaemon(session.Config{
-			Name:     name,
-			Command:  []string{"/bin/sh"},
-			NoPrompt: true,
-			Rows:     10,
-			Cols:     40,
-		})
+		errCh <- session.RunDaemon(cfg)
 	}()
 	if err := session.WaitForControlSocket(paths.SocketPath, startedAt, 3*time.Second); err != nil {
 		t.Fatalf("WaitForControlSocket: %v", err)

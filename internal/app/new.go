@@ -27,6 +27,10 @@ func newNewCmd() *cobra.Command {
 			sessionName := args[0]
 			command := childCommand(args[1:])
 			rows, cols := startupSize(0, 0)
+			history, err := historyLines()
+			if err != nil {
+				return err
+			}
 			paths, err := session.ResolvePaths(sessionName)
 			if err != nil {
 				return err
@@ -46,6 +50,7 @@ func newNewCmd() *cobra.Command {
 				Rows:           rows,
 				Cols:           cols,
 				RecordMaxBytes: recordMax,
+				HistoryLines:   history,
 				Record:         record || cmd.Flags().Changed("record-max"),
 				SocketPath:     session.SocketOverride(),
 			}); err != nil {
