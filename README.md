@@ -36,6 +36,33 @@ Goals:
 What it is not: no panes, windows or layouts, no tmux wire protocol (only the
 common commands are mapped), no browser terminal.
 
+## Scope: one screen per session
+
+A session is one PTY, one child and one screen. There are no windows, panes,
+splits or layouts, no tmux server, no wire protocol and no control mode. That is
+a decision, not a gap: the rendered screen is a second source of truth beside the
+PTY, and a pane tree would need a third one that every command has to keep out
+of the other two. `planning/design-note.md` records the reasoning.
+
+The tmux and screen spellings exist so an agent finds the calls it already uses;
+they promise familiarity, not feature parity. A verb that needs a window or a
+pane is refused with exit 2 and a reason, and the reason names the replacement:
+one session per task.
+
+## Two settings
+
+Two environment variables change behaviour. Everything else is a flag, and there
+is no config file: a setting belongs to the call that behaved differently.
+
+| variable | default | meaning |
+| --- | --- | --- |
+| `REMU_PREFIX` | `C-g` | the prefix key of an attached client; `C-x` with a letter, nothing else |
+| `REMU_HISTORY` | `1000` | lines of scrollback the screen model keeps; `0` keeps the screen alone |
+
+A malformed value is a call error (exit 2), never a silent fallback.
+`REMU_CACHE_HOME`, `REMU_SOCKET` and `XDG_CACHE_HOME` say where sessions live and
+how they are reached; they are addressing, not behaviour.
+
 ## Build
 
 ```sh

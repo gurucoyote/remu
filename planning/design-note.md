@@ -422,3 +422,29 @@ Write a control-protocol note for the Go daemon/client model:
 - status reporting
 
 That should come before VT parser selection, because the collaboration substrate is the first value gate.
+
+## Decision 2026-12-08: one screen, and what compatibility means
+
+Decided while adding the tmux and screen surface:
+
+- A session stays one PTY, one child and one screen. No windows, no panes, no
+  splits, no layouts, no server, no tmux wire protocol, no control mode.
+- The reason is the three layers of truth: live PTY, input control, rendered
+  screen. A pane tree would need a fourth truth (which pane has focus, which
+  pane is visible) and every command would have to prove it stays out of the
+  other three. A second screen also breaks the promise that the sidecar and the
+  human see the same thing.
+- Compatibility serves agent familiarity, not feature parity. An agent already
+  carries the task in its own context; it needs the calls it knows to work
+  (`new-session -d -s`, `send-keys`, `capture-pane -S`, `has-session`,
+  `kill-session`, `screen -dmS`, `-ls`, `-X stuff|hardcopy|quit`), not tmux's
+  window model underneath.
+- A verb that needs a window or a pane is a usage error (exit 2) with a reason
+  that names the replacement: one session per task. Silently ignoring it would
+  let an agent believe it reads the screen it just split.
+- Configuration is exactly two behaviour variables, `REMU_PREFIX` and
+  `REMU_HISTORY`, both with a documented default and both a call error (exit 2)
+  when malformed. No config file: a flag or a variable at the call site is
+  visible in the command that behaved differently. `REMU_CACHE_HOME`,
+  `REMU_SOCKET` and `XDG_CACHE_HOME` stay what they are - addressing, not
+  behaviour.
