@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -17,11 +18,17 @@ func newAttachCmd() *cobra.Command {
 	var viewer bool
 	var clientID string
 	var classicKeys bool
+	var restart bool
 
 	cmd := &cobra.Command{
 		Use:   "attach <session>",
 		Short: "Attach to an existing session",
-		Args:  requireSessionArg,
+		Long: "Attaches to a running session. A stopped session is not restarted by\n" +
+			"accident: attach shows its last recorded screen and stops with the\n" +
+			"child's exit code, because starting something new is a request, not a\n" +
+			"side effect. --restart asks for that start explicitly and keeps what\n" +
+			"attach did before: replay, then run the same command again.",
+		Args: requireSessionArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			sessionName := args[0]
 			prefix, err := attachPrefix()
@@ -46,6 +53,10 @@ func newAttachCmd() *cobra.Command {
 			meta, err := session.ReadMetadata(paths.MetaPath)
 			if err != nil {
 				return fmt.Errorf("%w: session %q is not running and no prior session data exists", session.ErrSessionNotRunning, sessionName)
+			}
+
+			if !restart {
+				return refuseStoppedSession(cmd, paths, sessionName, meta)
 			}
 
 			// A session started without --record has no stream to replay; that
@@ -107,7 +118,30 @@ func newAttachCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&viewer, "viewer", false, "attach as viewer")
 	cmd.Flags().StringVar(&clientID, "client-id", "", "explicit client id")
 	cmd.Flags().BoolVar(&classicKeys, "classic-keys", false, "also read Ctrl-\\ detach, Ctrl-] take control, Ctrl-/ release")
+	cmd.Flags().BoolVar(&restart, "restart", false, "start a stopped session again instead of refusing")
 	return cmd
+}
+
+// refuseStoppedSession shows what the stopped session left behind and stops
+// with the child's exit status. It never starts anything: a session that ended
+// is a fact, and a restart is a decision the caller has to make.
+func refuseStoppedSession(cmd *cobra.Command, paths session.Paths, name string, meta session.Metadata) error {
+	shown := false
+	if text, err := screenText(paths, name); err == nil {
+		if _, err := io.WriteString(cmd.OutOrStdout(), text); err != nil {
+			return err
+		}
+		shown = strings.TrimSpace(text) != ""
+	}
+
+	state := "is not running"
+	if meta.ExitCode != nil {
+		state = fmt.Sprintf("is not running (the child exited with %d)", *meta.ExitCode)
+	}
+	if shown {
+		return fmt.Errorf("%w: session %q %s; the screen above is its last recorded screen; run `remu attach --restart %s` to start it again", session.ErrSessionNotRunning, name, state, name)
+	}
+	return fmt.Errorf("%w: session %q %s and it has no recording to show; run `remu attach --restart %s` to start it again", session.ErrSessionNotRunning, name, state, name)
 }
 
 func replaySessionRecord(w io.Writer, path string) error {

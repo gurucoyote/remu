@@ -417,8 +417,11 @@ works without client ids. If a viewer takes control temporarily, a later
 - `replay --timing <session>` writes the output again with the recorded gaps
 - `replay --steps <session>` prints one plain-text frame per recorded geometry,
   so the wrapping before and after a resize stays visible
-- `attach <session>` on a stopped session replays the old output, then starts a
-  fresh session under the same name
+- `attach <session>` on a stopped session prints its last recorded screen and
+  stops with the child's exit code (3); it never restarts by itself
+- `attach --restart <session>` asks for that start: it replays the old output,
+  then runs the same command again under the same name, and keeps recording if
+  the session was recorded
 - `kill` stops a session, `clear` drops its recording, `rm` removes it entirely
 - `kill` and `rm` accept shell globs; quote them so your shell does not expand
   them locally (`bin/remu rm 'old-*'`)
